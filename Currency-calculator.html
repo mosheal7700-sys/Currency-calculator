@@ -191,10 +191,19 @@
 
     async function getRates() {
         try {
-            const res = await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/ils.json');
+            const res = await fetch('https://latest.currency-api.pages.dev/v1/currencies/ils.json');
             const data = await res.json();
             rates = data.ils;
-            document.getElementById('status').innerText = "שערים מעודכנים ✅";
+
+            // Show the date the rates were published by the API
+            const rateDate = data.date; // e.g. "2024-06-04"
+            let dateLabel = "";
+            if (rateDate) {
+                const [y, m, d] = rateDate.split('-');
+                dateLabel = ` · נכון ל-${d}/${m}/${y}`;
+            }
+            document.getElementById('status').innerHTML = `שערים מעודכנים ✅${dateLabel}`;
+
             loadPreferences();
             updateFlag();
             updateSecondCurrencyUI();
@@ -293,8 +302,6 @@
 
 </body>
 </html>
-
-
 
 
 
