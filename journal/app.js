@@ -2,8 +2,23 @@
 'use strict';
 const STORAGE_KEY='travelJournalTripsV1';
 const $=id=>document.getElementById(id);
+const isFirstRun = localStorage.getItem(STORAGE_KEY) === null;
 let trips=loadTrips(), editingId=null, draftPlaces=[];
 function loadTrips(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]')}catch{return []}}
+if (isFirstRun) {
+ trips = [{
+  id:'demo-jerusalem', name:'טיול לדוגמה – יום וחצי בירושלים', start:'', end:'',
+  notes:'זהו טיול לדוגמה שנועד להמחיש את פעולת היומן. אפשר לפתוח, לערוך, לשמור, לשתף או למחוק אותו. סדר התחנות הוא הצעה בלבד.',
+  places:[
+   {name:'שער יפו והעיר העתיקה',address:'שער יפו, ירושלים, ישראל',notes:'נקודת פתיחה נוחה לסיור בעיר העתיקה. אפשר להתחיל כאן ולשוטט בסמטאות.'},
+   {name:'הכותל המערבי',address:'הכותל המערבי, ירושלים, ישראל',notes:'תחנה מרכזית בעיר העתיקה. כדאי להקדיש זמן לתצפית ולביקור ברחבה.'},
+   {name:'כנסיית הקבר',address:'כנסיית הקבר, העיר העתיקה, ירושלים, ישראל',notes:'אתר היסטורי מרכזי ברובע הנוצרי. מומלץ לבדוק שעות פתיחה לפני ההגעה.'},
+   {name:'שוק מחנה יהודה',address:'שוק מחנה יהודה, ירושלים, ישראל',notes:'עצירה לאוכל, קפה וסיבוב בין הדוכנים.'},
+   {name:'מוזיאון ישראל',address:'מוזיאון ישראל, דרך רופין 11, ירושלים, ישראל',notes:'אפשר לסיים בביקור במוזיאון ובמוצגים המרכזיים. בדקו מראש שעות פתיחה.'}
+  ]
+ }];
+ localStorage.setItem(STORAGE_KEY, JSON.stringify(trips));
+}
 function persist(){localStorage.setItem(STORAGE_KEY,JSON.stringify(trips))}
 function uid(){return 't'+Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
