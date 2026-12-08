@@ -1,15 +1,15 @@
 {
   "id": "./",
-  "name": "מחשבון המרה לטיול",
-  "short_name": "המרת מטבע",
-  "description": "מחשבון המרת שקלים למטבעות מקומיים לטיול",
+  "name": "הטיול שלי",
+  "short_name": "הטיול שלי",
+  "description": "יומן טיולים ומחשבון המרת מטבע",
   "lang": "he",
   "dir": "rtl",
-  "start_url": "./Currency-calculator.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f1f2f6",
-  "theme_color": "#1e3799",
+  "background_color": "#f2f5fa",
+  "theme_color": "#173b75",
   "orientation": "portrait",
   "icons": [
     {

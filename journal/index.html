@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#173b75"><link rel="manifest" href="../manifest.json">
+<title>יומן טיולים</title><link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת</p></div></header>
+<main class="wrap">
+<section class="toolbar"><button id="newTripBtn" class="primary">＋ טיול חדש</button><button id="importBtn" class="secondary">ייבוא טיול מקובץ</button><input id="importFile" type="file" accept="application/json,.json" hidden></section>
+<div id="sharedNotice" class="notice" hidden></div>
+<section id="tripList" class="trip-list"></section>
+<section id="editor" class="panel" hidden>
+<div class="panel-head"><h2 id="editorTitle">טיול חדש</h2><button id="closeEditor" class="plain" aria-label="סגור">✕</button></div>
+<label>שם הטיול<input id="tripName" maxlength="100" placeholder="לדוגמה: וייטנאם 2027"></label>
+<div class="two"><label>תאריך התחלה<input id="tripStart" type="date"></label><label>תאריך סיום<input id="tripEnd" type="date"></label></div>
+<label>הערות כלליות<textarea id="tripNotes" rows="3" placeholder="רעיונות, מידע חשוב ותכנון כללי"></textarea></label>
+<div class="section-head"><h3>מקומות בטיול</h3><button id="addPlaceBtn" class="secondary small">＋ הוסף מקום</button></div>
+<div id="places"></div>
+<div class="actions"><button id="saveTripBtn" class="primary">שמור טיול</button><button id="shareTripBtn" class="secondary">שתף בקישור</button><button id="exportTripBtn" class="secondary">ייצא לקובץ</button></div>
+<p class="hint">הנתונים נשמרים במכשיר זה. קישור השיתוף מעביר עותק של הטיול ואינו מאפשר עריכה משותפת בזמן אמת.</p>
+</section>
+</main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="./app.js"></script>
+</body></html>
