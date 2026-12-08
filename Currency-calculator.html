@@ -3,6 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#1e3799">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="מחשבון טיול">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="apple-touch-icon" href="./icons/icon-180.png">
     <title>מחשבון המרה - טיול</title>
     <link rel="apple-touch-icon" href="https://cdn-icons-png.flaticon.com/512/201/201623.png">
     <link rel="icon" href="https://cdn-icons-png.flaticon.com/512/201/201623.png"> 
@@ -114,6 +120,15 @@
 
 <div class="card">
     <h2 style="text-align:center; margin-top:0;">מחשבון המרה לטיול 🗺️</h2>
+    <div id="install-area" style="text-align:center; margin:0 0 16px;">
+        <button id="install-button" type="button"
+            style="display:none; border:0; border-radius:10px; padding:11px 18px; background:#1e3799; color:white; font-size:1rem; font-weight:600; cursor:pointer;">
+            התקן את האפליקציה
+        </button>
+        <div id="install-help" style="display:none; font-size:.85rem; color:#52606d; line-height:1.5;">
+            להתקנה באייפון: פתחו ב-Safari, לחצו על שיתוף ואז על "הוספה למסך הבית".
+        </div>
+    </div>
     
     <div class="main-group">
         <div class="input-group">
@@ -300,14 +315,53 @@
     getRates();
 </script>
 
+
+<script>
+    // PWA: service worker registration
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./service-worker.js').catch(err => {
+                console.warn('Service worker registration failed:', err);
+            });
+        });
+    }
+
+    // Android / Chromium install prompt
+    let deferredInstallPrompt = null;
+    const installButton = document.getElementById('install-button');
+    const installHelp = document.getElementById('install-help');
+
+    window.addEventListener('beforeinstallprompt', (event) => {
+        event.preventDefault();
+        deferredInstallPrompt = event;
+        if (installButton) installButton.style.display = 'inline-block';
+    });
+
+    if (installButton) {
+        installButton.addEventListener('click', async () => {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.userChoice;
+            deferredInstallPrompt = null;
+            installButton.style.display = 'none';
+        });
+    }
+
+    // iOS does not expose beforeinstallprompt; show the Safari instructions.
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+    const alreadyInstalled = window.matchMedia('(display-mode: standalone)').matches ||
+                            window.navigator.standalone === true;
+    if (isIOS && isSafari && !alreadyInstalled && installHelp) {
+        installHelp.style.display = 'block';
+    }
+
+    window.addEventListener('appinstalled', () => {
+        if (installButton) installButton.style.display = 'none';
+        if (installHelp) installHelp.style.display = 'none';
+    });
+</script>
+
 </body>
 </html>
-
-
-
-
-
-
-
-
 
