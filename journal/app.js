@@ -114,28 +114,90 @@ $('places').addEventListener('input',e=>{
  if(el.dataset.field)draftPlaces[Number(el.dataset.i)][el.dataset.field]=el.value;
  if(el.dataset.searchIndex!==undefined)draftPlaces[Number(el.dataset.searchIndex)].searchText=el.value;
 });
+function photonRelevance(feature, query){
+ const p=feature.properties||{};
+ const q=String(query).trim().toLocaleLowerCase();
+ const name=String(p.name||'').trim().toLocaleLowerCase();
+ let score=0;
+ if(name===q)score+=12;
+ else if(name.startsWith(q))score+=8;
+ else if(name.includes(q))score+=4;
+ // Prefer named destinations and points of interest over similarly named streets.
+ const key=String(p.osm_key||'').toLowerCase();
+ const value=String(p.osm_value||'').toLowerCase();
+ const type=String(p.type||'').toLowerCase();
+ if(key==='place')score+=18;
+ if(['tourism','historic','amenity','leisure','natural'].includes(key))score+=16;
+ if(['attraction','museum','viewpoint','square','locality','site'].includes(value))score+=8;
+ if(type==='street'||key==='highway')score-=18;
+ return score;
+}
+async function fetchPhoton(url){
+ let lastError=null;
+ for(let attempt=0;attempt<2;attempt++){
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),10000);
+  try{
+   const response=await fetch(url,{headers:{'Accept':'application/json'},signal:controller.signal});
+   if(!response.ok){
+    const error=new Error(`HTTP ${response.status}`);
+    error.status=response.status;
+    // Retry only temporary server/rate-limit responses.
+    if(attempt===0&&(response.status===429||response.status>=500)){
+     lastError=error;
+     await new Promise(resolve=>setTimeout(resolve,700));
+     continue;
+    }
+    throw error;
+   }
+   return await response.json();
+  }catch(error){
+   lastError=error;
+   const retryable=error.name==='AbortError'||error instanceof TypeError;
+   if(attempt===0&&retryable){
+    await new Promise(resolve=>setTimeout(resolve,700));
+    continue;
+   }
+   throw error;
+  }finally{
+   clearTimeout(timeout);
+  }
+ }
+ throw lastError||new Error('Unknown search error');
+}
 async function searchPlace(index){
  const query=(draftPlaces[index]?.searchText||'').trim();
  if(!query){toast('הקלד שם של מקום לחיפוש, למשל הכותל המערבי');return}
  const status=$(`searchStatus${index}`), results=$(`searchResults${index}`);
  if(status)status.textContent='מחפש…';
- if(results)results.innerHTML='';
+ if(results){results.innerHTML='';results._features=[]}
+ // Photon supports default, German, English and French; Hebrew is returned from OSM data when available.
+ const url=`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lang=default&limit=10`;
  try{
-  const url=`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lang=he&limit=6`;
-  const response=await fetch(url,{headers:{'Accept':'application/json'}});
-  if(!response.ok)throw new Error('search failed');
-  const data=await response.json();
-  const features=(data.features||[]).slice(0,6);
+  const data=await fetchPhoton(url);
+  const features=(data.features||[])
+   .map((feature,order)=>({feature,order,score:photonRelevance(feature,query)}))
+   .sort((a,b)=>b.score-a.score||a.order-b.order)
+   .slice(0,6)
+   .map(item=>item.feature);
   if(!features.length){if(status)status.textContent='לא נמצאו תוצאות. נסה שם אחר או הוסף כתובת ידנית.';return}
   if(status)status.textContent='בחר את המקום הנכון מהרשימה:';
   results.innerHTML=features.map((f,n)=>{
-   const pr=f.properties||{}, parts=[pr.name,pr.street,pr.housenumber,pr.city||pr.town||pr.village,pr.state,pr.country].filter(Boolean);
+   const pr=f.properties||{};
+   const locality=pr.city||pr.town||pr.village||pr.municipality||pr.county;
+   const parts=[pr.name,pr.street,pr.housenumber,locality,pr.state,pr.country].filter(Boolean);
    const label=[...new Set(parts)].join(', ');
    return `<button type="button" class="search-result" data-pick-result="${index}" data-result-index="${n}"><strong>${esc(pr.name||query)}</strong><span>${esc(label||'מיקום במפה')}</span></button>`;
   }).join('');
   results._features=features;
  }catch(err){
-  if(status)status.textContent='החיפוש לא הצליח כרגע. בדוק חיבור לאינטרנט או הזן כתובת ידנית.';
+  if(status){
+   if(err.name==='AbortError')status.textContent='החיפוש ארך זמן רב מדי. נסה שוב או הזן כתובת ידנית.';
+   else if(err.status===429)status.textContent='שרת החיפוש עמוס כרגע. המתן מעט ונסה שוב.';
+   else if(err.status>=500)status.textContent='שרת החיפוש אינו זמין כרגע. נסה שוב מאוחר יותר.';
+   else if(err.status)status.textContent=`שרת החיפוש החזיר שגיאה (${err.status}). אפשר להזין כתובת ידנית.`;
+   else status.textContent='לא ניתן להתחבר לשרת החיפוש. בדוק חיבור לאינטרנט ונסה שוב.';
+  }
  }
 }
 $('places').addEventListener('click',e=>{
