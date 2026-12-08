@@ -36,7 +36,15 @@ function openEditor(t=null){
 }
 function closeEditor(){$('editor').hidden=true;editingId=null;draftPlaces=[]}
 function renderPlaces(){
- $('places').innerHTML=draftPlaces.map((p,i)=>`<div class="place" data-index="${i}"><div class="place-head"><strong>מקום ${i+1}</strong><button type="button" class="remove" data-remove="${i}">הסר</button></div><div class="place-grid"><label>שם המקום<input data-field="name" data-i="${i}" value="${esc(p.name||'')}" placeholder="שם אתר / עיר"></label><label>כתובת או מיקום<input data-field="address" data-i="${i}" value="${esc(p.address||'')}" placeholder="כתובת, עיר או קישור למפה"></label></div><label>הערות<textarea data-field="notes" data-i="${i}" rows="2" placeholder="מה כדאי לראות או לזכור?">${esc(p.notes||'')}</textarea></label><div class="place-links">${p.address?`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.address)}">פתיחה ב-Google Maps</a><a target="_blank" rel="noopener" href="https://waze.com/ul?q=${encodeURIComponent(p.address)}&navigate=yes">ניווט ב-Waze</a>`:''}</div></div>`).join('');
+ $('places').innerHTML=draftPlaces.map((p,i)=>`<div class="place" data-index="${i}" data-place-card="${i}">
+  <div class="place-head"><strong>מיקום ${i+1}</strong><button type="button" class="remove" data-remove="${i}">הסר</button></div>
+  <label>חיפוש מקום לפי שם<input class="place-search" data-search-index="${i}" value="${esc(p.searchText||'')}" placeholder="לדוגמה: הכותל המערבי"></label>
+  <div class="search-actions"><button type="button" class="secondary small" data-search-place="${i}">🔎 חפש מקום</button><span class="search-status" id="searchStatus${i}"></span></div>
+  <div class="search-results" id="searchResults${i}"></div>
+  <div class="place-grid"><label>שם המקום<input data-field="name" data-i="${i}" value="${esc(p.name||'')}" placeholder="שם המקום"></label><label>כתובת<input data-field="address" data-i="${i}" value="${esc(p.address||'')}" placeholder="תתמלא אוטומטית לאחר בחירת תוצאה"></label></div>
+  <label>הערות<textarea data-field="notes" data-i="${i}" rows="2" placeholder="מה כדאי לראות או לזכור?">${esc(p.notes||'')}</textarea></label>
+  <div class="place-links">${p.address?`<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.latitude!=null&&p.longitude!=null?p.latitude+','+p.longitude:p.address)}">פתיחה ב-Google Maps</a><a target="_blank" rel="noopener" href="https://waze.com/ul?q=${encodeURIComponent(p.latitude!=null&&p.longitude!=null?p.latitude+','+p.longitude:p.address)}&navigate=yes">ניווט ב-Waze</a>`:''}</div>
+ </div>`).join('');
 }
 function readPlaceInputs(){
  document.querySelectorAll('[data-field]').forEach(el=>{const i=Number(el.dataset.i);draftPlaces[i][el.dataset.field]=el.value});
@@ -89,9 +97,69 @@ async function handleShareHash(){
 }
 $('newTripBtn').addEventListener('click',()=>openEditor());
 $('closeEditor').addEventListener('click',closeEditor);
-$('addPlaceBtn').addEventListener('click',()=>{readPlaceInputs();draftPlaces.push({name:'',address:'',notes:''});renderPlaces()});
-$('places').addEventListener('input',e=>{const el=e.target;if(el.dataset.field)draftPlaces[Number(el.dataset.i)][el.dataset.field]=el.value});
-$('places').addEventListener('click',e=>{const i=e.target.dataset.remove;if(i!==undefined){readPlaceInputs();draftPlaces.splice(Number(i),1);renderPlaces()}});
+$('addPlaceBtn').addEventListener('click',()=>{
+ readPlaceInputs();
+ draftPlaces.push({name:'',address:'',notes:'',searchText:''});
+ const newIndex=draftPlaces.length-1;
+ renderPlaces();
+ requestAnimationFrame(()=>{
+  const card=document.querySelector(`[data-place-card="${newIndex}"]`);
+  const input=document.querySelector(`[data-search-index="${newIndex}"]`);
+  if(card)card.scrollIntoView({behavior:'smooth',block:'center'});
+  if(input)input.focus({preventScroll:true});
+ });
+});
+$('places').addEventListener('input',e=>{
+ const el=e.target;
+ if(el.dataset.field)draftPlaces[Number(el.dataset.i)][el.dataset.field]=el.value;
+ if(el.dataset.searchIndex!==undefined)draftPlaces[Number(el.dataset.searchIndex)].searchText=el.value;
+});
+async function searchPlace(index){
+ const query=(draftPlaces[index]?.searchText||'').trim();
+ if(!query){toast('הקלד שם של מקום לחיפוש, למשל הכותל המערבי');return}
+ const status=$(`searchStatus${index}`), results=$(`searchResults${index}`);
+ if(status)status.textContent='מחפש…';
+ if(results)results.innerHTML='';
+ try{
+  const url=`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lang=he&limit=6`;
+  const response=await fetch(url,{headers:{'Accept':'application/json'}});
+  if(!response.ok)throw new Error('search failed');
+  const data=await response.json();
+  const features=(data.features||[]).slice(0,6);
+  if(!features.length){if(status)status.textContent='לא נמצאו תוצאות. נסה שם אחר או הוסף כתובת ידנית.';return}
+  if(status)status.textContent='בחר את המקום הנכון מהרשימה:';
+  results.innerHTML=features.map((f,n)=>{
+   const pr=f.properties||{}, parts=[pr.name,pr.street,pr.housenumber,pr.city||pr.town||pr.village,pr.state,pr.country].filter(Boolean);
+   const label=[...new Set(parts)].join(', ');
+   return `<button type="button" class="search-result" data-pick-result="${index}" data-result-index="${n}"><strong>${esc(pr.name||query)}</strong><span>${esc(label||'מיקום במפה')}</span></button>`;
+  }).join('');
+  results._features=features;
+ }catch(err){
+  if(status)status.textContent='החיפוש לא הצליח כרגע. בדוק חיבור לאינטרנט או הזן כתובת ידנית.';
+ }
+}
+$('places').addEventListener('click',e=>{
+ const searchIndex=e.target.dataset.searchPlace;
+ if(searchIndex!==undefined){searchPlace(Number(searchIndex));return}
+ const resultIndex=e.target.closest('[data-pick-result]');
+ if(resultIndex){
+  const i=Number(resultIndex.dataset.pickResult), n=Number(resultIndex.dataset.resultIndex);
+  const results=$(`searchResults${i}`), feature=results?._features?.[n];
+  if(feature){
+   const pr=feature.properties||{}, coords=feature.geometry?.coordinates||[];
+   const parts=[pr.name,pr.street,pr.housenumber,pr.city||pr.town||pr.village,pr.state,pr.country].filter(Boolean);
+   const address=[...new Set(parts)].join(', ');
+   draftPlaces[i].name=pr.name||draftPlaces[i].searchText||'';
+   draftPlaces[i].address=address||draftPlaces[i].searchText;
+   if(coords.length>=2){draftPlaces[i].longitude=coords[0];draftPlaces[i].latitude=coords[1]}
+   draftPlaces[i].searchText=draftPlaces[i].searchText||draftPlaces[i].name;
+   renderPlaces();toast('המקום והכתובת נוספו לטיול');
+  }
+  return;
+ }
+ const remove=e.target.dataset.remove;
+ if(remove!==undefined){readPlaceInputs();draftPlaces.splice(Number(remove),1);renderPlaces()}
+});
 $('saveTripBtn').addEventListener('click',save);
 $('shareTripBtn').addEventListener('click',()=>{readPlaceInputs();const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),places:draftPlaces};shareTrip(t)});
 $('exportTripBtn').addEventListener('click',()=>{readPlaceInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),places:draftPlaces})});
