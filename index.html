@@ -17,6 +17,16 @@ main{width:min(100%,760px)}header{text-align:center;margin-bottom:28px}header .g
 .module .symbol{font-size:36px}.module h2{margin:12px 0 6px;color:var(--navy);font-size:1.25rem}.module p{margin:0;color:#667085;line-height:1.55}
 footer{text-align:center;color:#8792a3;font-size:.82rem;margin-top:24px}
 .install-area{text-align:center;margin:0 0 20px}.install-btn{border:0;border-radius:12px;padding:12px 22px;background:#173b75;color:#fff;font:600 1rem system-ui;cursor:pointer;box-shadow:0 7px 18px #173b7525}.install-help{display:none;margin:12px auto 0;max-width:520px;padding:12px 15px;background:#fff7e6;border:1px solid #f1d69a;border-radius:12px;color:#6b541f;font-size:.9rem;line-height:1.6}.install-status{font-size:.85rem;color:#667085;margin-top:8px}
+.ai-settings{margin:22px 0 0;background:#fff;border:1px solid #e2e8f0;border-radius:18px;padding:20px;box-shadow:0 8px 24px #183b6808}
+.ai-settings h2{margin:0 0 6px;color:var(--navy);font-size:1.15rem}
+.ai-settings p{margin:0 0 12px;color:#667085;line-height:1.55;font-size:.9rem}
+.key-row{display:flex;gap:8px;align-items:stretch}
+.key-row input{flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:10px;padding:12px;font:inherit;direction:ltr;text-align:left}
+.key-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.key-actions button{border:0;border-radius:10px;padding:10px 14px;font:600 .92rem system-ui;cursor:pointer}
+.key-save{background:#173b75;color:#fff}.key-clear,.key-toggle{background:#edf2f8;color:#26364d}
+.key-status{font-size:.85rem;margin-top:10px;min-height:1.3em;color:#526174}
+.key-note{font-size:.78rem!important;margin-top:10px!important}
 </style>
 </head>
 <body>
@@ -34,6 +44,22 @@ footer{text-align:center;color:#8792a3;font-size:.82rem;margin-top:24px}
 <a class="module" href="./Currency-calculator.html">
 <div class="symbol">💱</div><h2>מחשבון המרת מטבע</h2><p>המרת שקלים למטבע מקומי ולמטבעות נוספים לפי שערי החליפין.</p>
 </a>
+</section>
+<section class="ai-settings" aria-labelledby="ai-settings-title">
+<h2 id="ai-settings-title">הגדרות AI – מפתח Gemini</h2>
+<p>הזן כאן את מפתח ה-API האישי שלך. המפתח יישמר בדפדפן במכשיר זה וישמש את יומן הטיולים.</p>
+<label for="gemini-api-key" style="display:block;font-weight:600;margin-bottom:7px">מפתח API של Gemini</label>
+<div class="key-row">
+<input id="gemini-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="הדבק כאן את מפתח Gemini" aria-describedby="key-note key-status">
+<button id="toggle-key" class="key-toggle" type="button" aria-label="הצג או הסתר מפתח">הצג</button>
+</div>
+<div class="key-actions">
+<button id="save-key" class="key-save" type="button">שמור מפתח</button>
+<button id="clear-key" class="key-clear" type="button">מחק מפתח שמור</button>
+</div>
+<div id="key-status" class="key-status" role="status" aria-live="polite"></div>
+<p id="key-note" class="key-note">המפתח נשמר ב-localStorage של הדפדפן ואינו אמור להיכלל בשיתוף או בייצוא הטיול. הוא אינו מוצפן; השתמש במפתח אישי והגבל אותו לפי האפשרויות ש-Google מספקת.</p>
+<p><a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">יצירת מפתח Gemini ב-Google AI Studio</a></p>
 </section>
 <footer>המידע נשמר במכשיר שלך. אפשר להשתמש ביומן גם ללא חיבור לאינטרנט.</footer>
 </main>
@@ -66,6 +92,32 @@ if (isStandalone) {
   const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
   if (isIOS && isSafari) installHelp.style.display = 'block';
 }
+// מפתח Gemini נשמר מקומית בלבד, תחת מפתח נפרד מנתוני הטיול.
+const GEMINI_KEY_STORAGE = 'travelJournalGeminiApiKey';
+const geminiKeyInput = document.getElementById('gemini-api-key');
+const keyStatus = document.getElementById('key-status');
+const savedGeminiKey = localStorage.getItem(GEMINI_KEY_STORAGE) || '';
+if (savedGeminiKey) {
+  geminiKeyInput.value = savedGeminiKey;
+  keyStatus.textContent = 'קיים מפתח שמור במכשיר זה.';
+}
+document.getElementById('save-key').addEventListener('click', () => {
+  const key = geminiKeyInput.value.trim();
+  if (!key) { keyStatus.textContent = 'יש להזין מפתח לפני השמירה.'; return; }
+  localStorage.setItem(GEMINI_KEY_STORAGE, key);
+  keyStatus.textContent = 'המפתח נשמר במכשיר זה.';
+});
+document.getElementById('clear-key').addEventListener('click', () => {
+  localStorage.removeItem(GEMINI_KEY_STORAGE);
+  geminiKeyInput.value = '';
+  keyStatus.textContent = 'המפתח השמור נמחק מהמכשיר.';
+});
+document.getElementById('toggle-key').addEventListener('click', event => {
+  const visible = geminiKeyInput.type === 'text';
+  geminiKeyInput.type = visible ? 'password' : 'text';
+  event.currentTarget.textContent = visible ? 'הצג' : 'הסתר';
+  event.currentTarget.setAttribute('aria-label', visible ? 'הצג מפתח' : 'הסתר מפתח');
+});
 window.addEventListener('appinstalled', () => {
   installButton.hidden = true;
   installHelp.style.display = 'none';
