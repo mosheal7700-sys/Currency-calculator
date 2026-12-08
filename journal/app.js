@@ -2,7 +2,7 @@
 'use strict';
 const STORAGE_KEY='travelJournalTripsV1';
 const GEMINI_KEY_STORAGE='travelJournalGeminiApiKey';
-const GEMINI_MODEL='gemini-2.5-flash';
+const GEMINI_MODEL='gemini-3.5-flash-lite';
 const $=id=>document.getElementById(id);
 const uid=()=>`p${Date.now().toString(36)}${Math.random().toString(36).slice(2,7)}`;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
