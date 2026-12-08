@@ -33,7 +33,7 @@ function loadTrips(){
   return normalized;
  }catch{return []}
 }
-function normalizePlace(p){return {...p,id:p.id||uid(),name:p.name||'',address:p.address||'',town:p.town||'',notes:p.notes||'',searchText:p.searchText||'',aiAnswer:p.aiAnswer||''}}
+function normalizePlace(p){return {...p,id:p.id||uid(),name:p.name||'',address:p.address||'',town:p.town||'',notes:p.notes||'',searchText:p.searchText||p.name||p.address||'',detailsVisible:typeof p.detailsVisible==='boolean'?p.detailsVisible:!!(p.name||p.address||p.town),aiAnswer:p.aiAnswer||''}}
 function persist(){localStorage.setItem(STORAGE_KEY,JSON.stringify(trips))}
 function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2800)}
 function allPlaces(t){return (t.days||[]).flatMap(d=>d.places||[])}
@@ -52,7 +52,10 @@ function openEditor(t=null){
  if(!t){addDay(true)}
 }
 function closeEditor(){$('editor').hidden=true;editingId=null;draftDays=[]}
-function mapsQuery(p){return [p.name,p.town,p.address].filter(Boolean).join(', ')}
+function mapsQuery(p){
+ if(!p.detailsVisible)return (p.searchText||'').trim();
+ return (p.address||[p.name,p.town].filter(Boolean).join(', ')||p.searchText||'').trim();
+}
 function navLinks(p){
  const q=mapsQuery(p);if(!q)return '';
  return `<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}">פתיחה ב-Google Maps</a><a target="_blank" rel="noopener" href="https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes">ניווט ב-Waze</a>`;
@@ -66,19 +69,27 @@ function renderDays(){
 }
 function renderPlace(p,di,pi){
  const open=!!p.expanded;
+ const title=p.name||p.searchText||p.address||`מיקום ${pi+1} – טרם הוגדר`;
  return `<article class="place ${open?'expanded':'collapsed'}" data-place="${di}-${pi}">
   <div class="place-collapsed-head">
-   <button type="button" class="place-title" data-toggle-place="${di}-${pi}" aria-expanded="${open}">${esc(p.name||`מיקום ${pi+1} – טרם הוגדר`)}</button>
+   <button type="button" class="place-title" data-toggle-place="${di}-${pi}" aria-expanded="${open}">${esc(title)}</button>
   </div>
   ${open?`<div class="place-editor">
-   <label>חיפוש וזיהוי מקום<input class="place-search" data-place-field="searchText" data-day="${di}" data-place-index="${pi}" value="${esc(p.searchText||p.name||'')}" placeholder="לדוגמה: BIG FASHION אשדוד"></label>
-   <div class="search-actions"><button type="button" class="secondary small" data-find-place="${di}-${pi}">✨ זהה מקום עם Gemini</button><span class="search-status" id="searchStatus${di}-${pi}"></span></div>
-   <div class="place-grid"><label>שם המקום<input data-place-field="name" data-day="${di}" data-place-index="${pi}" value="${esc(p.name)}" placeholder="שם המקום"></label><label>יישוב / עיר<input data-place-field="town" data-day="${di}" data-place-index="${pi}" value="${esc(p.town)}" placeholder="עיר או יישוב"></label></div>
-   <label>כתובת<input data-place-field="address" data-day="${di}" data-place-index="${pi}" value="${esc(p.address)}" placeholder="כתובת, אם ידועה"></label>
+   <label>שם נקודת עניין או כתובת
+    <div class="search-input-row">
+     <input class="place-search" data-place-field="searchText" data-day="${di}" data-place-index="${pi}" value="${esc(p.searchText||p.name||p.address||'')}" placeholder="הקלד או אמור שם מקום / כתובת">
+     <button type="button" class="mic-button secondary" data-voice="${di}-${pi}" aria-label="הכתבה קולית" title="הכתבה קולית">🎙️</button>
+    </div>
+   </label>
+   <div class="search-actions"><button type="button" class="secondary small" data-find-place="${di}-${pi}">✨ זהה מקום עם Gemini</button><span class="search-status" id="searchStatus${di}-${pi}"></span><span class="voice-status" id="voiceStatus${di}-${pi}" aria-live="polite"></span></div>
    <div class="place-links">${navLinks(p)}</div>
-   <label>הערות<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2" placeholder="מה כדאי לראות או לזכור?">${esc(p.notes)}</textarea></label>
-   <div class="ai-question"><label>שאלה על המקום<input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="לדוגמה: מה כדאי לראות באזור?"></label><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
-   <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?esc(p.aiAnswer):''}</div>
+   ${p.detailsVisible?`<div class="identified-details">
+    <div class="place-grid"><label>שם המקום<input data-place-field="name" data-day="${di}" data-place-index="${pi}" value="${esc(p.name)}" placeholder="שם המקום"></label><label>יישוב / עיר<input data-place-field="town" data-day="${di}" data-place-index="${pi}" value="${esc(p.town)}" placeholder="עיר או יישוב"></label></div>
+    <label>כתובת<input data-place-field="address" data-day="${di}" data-place-index="${pi}" value="${esc(p.address)}" placeholder="כתובת, אם ידועה"></label>
+    <label>הערות אישיות לטיול<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2">${esc(p.notes)}</textarea></label>
+    <div class="ai-question"><label>שאלה על המקום<input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב כאן שאלה"></label><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
+    <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?esc(p.aiAnswer):''}</div>
+   </div>`:''}
    <div class="place-editor-actions"><button type="button" class="remove" data-remove-place="${di}-${pi}">הסר מיקום</button><button type="button" class="primary small" data-close-place="${di}-${pi}">סגור</button></div>
   </div>`:''}
  </article>`;
@@ -174,13 +185,13 @@ function extractJson(text){
 }
 async function findPlace(di,pi){
  readInputs();const p=draftDays[di]?.places[pi];if(!p)return;
- const query=(p.searchText||p.name||'').trim();if(!query){toast('הקלד תחילה שם של מקום');return}
+ const query=(p.searchText||p.name||p.address||'').trim();if(!query){toast('הקלד או אמור תחילה שם מקום או כתובת');return}
  const status=$(`searchStatus${di}-${pi}`);status.textContent='Gemini מזהה את המקום…';
  try{
   const raw=await gemini(`אתה מסייע בזיהוי מקומות לטיול. זהה את המקום הבא לפי שם החיפוש: "${query}". המשתמש דובר עברית ומחפש בעיקר מקומות בישראל אך ייתכן שגם בעולם. החזר אובייקט JSON בלבד, ללא Markdown, עם השדות: name (השם הרשמי/המוכר של המקום), town (עיר או יישוב), address (כתובת רחוב מלאה רק אם ידועה בביטחון, אחרת מחרוזת ריקה), summary (משפט קצר שמסביר מהו המקום), confidence ("high","medium" או "low"). אל תמציא כתובת, עיר או פרטים. אם יש כמה מקומות אפשריים או שאין זיהוי בטוח, ציין זאת ב-summary והשתמש ב-confidence נמוך. אין צורך בקואורדינטות.`);
   const obj=extractJson(raw);
   if(obj.name)p.name=String(obj.name);if(obj.town)p.town=String(obj.town);if(obj.address)p.address=String(obj.address);
-  p.searchText=query;p.expanded=true;renderDays();
+  p.searchText=query;p.detailsVisible=true;p.expanded=true;renderDays();
   const st=$(`searchStatus${di}-${pi}`);if(st)st.textContent=`זוהה: ${obj.summary||'הפרטים מולאו. בדוק שהם מתאימים.'} · רמת ביטחון: ${obj.confidence||'לא צוינה'}`;
  }catch(err){status.textContent=err.message;toast(err.message)}
 }
@@ -194,6 +205,29 @@ async function askAboutPlace(di,pi){
   p.aiAnswer=raw;answer.textContent=raw;
  }catch(err){answer.textContent=err.message}
 }
+let activeRecognition=null;
+function startVoiceInput(di,pi,button){
+ const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SpeechRecognition){toast('הכתבה קולית אינה נתמכת בדפדפן הזה. אפשר להשתמש בהקלדה או בהכתבה של המקלדת.');return}
+ if(activeRecognition){try{activeRecognition.stop()}catch{};activeRecognition=null;return}
+ const input=document.querySelector(`[data-place-field="searchText"][data-day="${di}"][data-place-index="${pi}"]`);
+ const status=$(`voiceStatus${di}-${pi}`);if(!input)return;
+ const recognition=new SpeechRecognition();activeRecognition=recognition;
+ recognition.lang='he-IL';recognition.interimResults=true;recognition.continuous=false;recognition.maxAlternatives=1;
+ button.classList.add('recording');button.textContent='■';if(status)status.textContent='מקשיב… דבר עכשיו';
+ recognition.onresult=event=>{
+  let finalText='',interim='';
+  for(let i=event.resultIndex;i<event.results.length;i++){
+   const text=event.results[i][0]?.transcript||'';
+   if(event.results[i].isFinal)finalText+=text;else interim+=text;
+  }
+  const value=(finalText||interim).trim();
+  if(value){input.value=value;const p=draftDays[di]?.places[pi];if(p)p.searchText=value;const links=input.closest('.place-editor')?.querySelector('.place-links');if(links&&p)links.innerHTML=navLinks(p);const title=input.closest('.place')?.querySelector('.place-title');if(title&&p&&!p.detailsVisible)title.textContent=value;}
+ };
+ recognition.onerror=event=>{if(status)status.textContent=event.error==='not-allowed'?'נדרשת הרשאת מיקרופון': 'לא ניתן לבצע הכתבה. אפשר לנסות שוב.'};
+ recognition.onend=()=>{button.classList.remove('recording');button.textContent='🎙️';if(status&&status.textContent==='מקשיב… דבר עכשיו')status.textContent='';if(activeRecognition===recognition)activeRecognition=null};
+ try{recognition.start()}catch{activeRecognition=null;button.classList.remove('recording');button.textContent='🎙️';if(status)status.textContent='לא ניתן להפעיל מיקרופון כרגע'}
+}
 $('newTripBtn').addEventListener('click',()=>openEditor());
 $('closeEditor').addEventListener('click',closeEditor);
 $('addDayBtn').addEventListener('click',()=>addDay(true));
@@ -202,10 +236,11 @@ $('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editing
 $('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays})});
 $('days').addEventListener('input',e=>{
  const el=e.target;
- if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p])draftDays[d].places[p][el.dataset.placeField]=el.value}
+ if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;const field=el.dataset.placeField;if(['searchText','name','town','address'].includes(field)){const card=el.closest('.place-editor');const links=card?.querySelector('.place-links');if(links)links.innerHTML=navLinks(draftDays[d].places[p]);const title=el.closest('.place')?.querySelector('.place-title');if(title&&(!draftDays[d].places[p].detailsVisible||field==='name'))title.textContent=draftDays[d].places[p].name||draftDays[d].places[p].searchText||`מיקום ${p+1} – טרם הוגדר`;}}}
  if(el.dataset.dayDate!==undefined){const d=+el.dataset.dayDate;if(draftDays[d])draftDays[d].date=el.value}
 });
 $('days').addEventListener('click',e=>{
+ const voice=e.target.closest('[data-voice]');if(voice){const [d,p]=voice.dataset.voice.split('-').map(Number);startVoiceInput(d,p,voice);return}
  const find=e.target.closest('[data-find-place]');if(find){const [d,p]=find.dataset.findPlace.split('-').map(Number);findPlace(d,p);return}
  const ask=e.target.closest('[data-ask-place]');if(ask){const [d,p]=ask.dataset.askPlace.split('-').map(Number);askAboutPlace(d,p);return}
  const add=e.target.closest('[data-add-place]');if(add){addPlace(+add.dataset.addPlace);return}
