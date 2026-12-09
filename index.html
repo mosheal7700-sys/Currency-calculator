@@ -26,12 +26,12 @@ footer{text-align:center;color:#8792a3;font-size:.82rem;margin-top:24px}
 .key-actions button{border:0;border-radius:10px;padding:10px 14px;font:600 .92rem system-ui;cursor:pointer}
 .key-save{background:#173b75;color:#fff}.key-clear,.key-toggle{background:#edf2f8;color:#26364d}
 .key-status{font-size:.85rem;margin-top:10px;min-height:1.3em;color:#526174}
-.key-note{font-size:.78rem!important;margin-top:10px!important}
+.key-note{font-size:.78rem!important;margin-top:10px!important}\n.settings-toggle-row{text-align:center;margin-top:18px}.settings-toggle{border:1px solid #d6dfeb;background:#fff;color:#31445f;border-radius:12px;padding:10px 16px;font:600 .95rem system-ui;cursor:pointer}.ai-settings[hidden]{display:none}
 </style>
 </head>
 <body>
 <main>
-<header><div class="globe">🧭</div><h1>הטיול שלי</h1><p>כל הכלים לטיול במקום אחד</p></header>
+<header><div class="globe">🗺️</div><h1>הטיול שלי</h1><p>כל הכלים לטיול במקום אחד</p></header>
 <div class="install-area">
 <button id="install-button" class="install-btn" type="button" hidden>התקן את האפליקציה</button>
 <div id="install-help" class="install-help">להתקנה באייפון: פתחו את דף זה ב-Safari, לחצו על כפתור השיתוף ובחרו „הוספה למסך הבית”.</div>
@@ -44,8 +44,14 @@ footer{text-align:center;color:#8792a3;font-size:.82rem;margin-top:24px}
 <a class="module" href="./Currency-calculator.html">
 <div class="symbol">💱</div><h2>מחשבון המרת מטבע</h2><p>המרת שקלים למטבע מקומי ולמטבעות נוספים לפי שערי החליפין.</p>
 </a>
+<a class="module" href="https://smart-translate-with-image.netlify.app/" target="_blank" rel="noopener noreferrer">
+<div class="symbol">🗣️</div><h2>מתרגם חכם</h2><p>תרגום קולי מבוסס AI במגוון שפות, תרגום תמונות ושליחת התרגום בוואטסאפ.</p>
+</a>
 </section>
-<section class="ai-settings" aria-labelledby="ai-settings-title">
+<div class="settings-toggle-row">
+<button id="settings-toggle" class="settings-toggle" type="button" aria-expanded="false" aria-controls="ai-settings" aria-label="הגדרות">⚙️ הגדרות</button>
+</div>
+<section class="ai-settings" id="ai-settings" aria-labelledby="ai-settings-title" hidden>
 <h2 id="ai-settings-title">הגדרות AI – מפתח Gemini</h2>
 <p>הזן כאן את מפתח ה-API האישי שלך. המפתח יישמר בדפדפן במכשיר זה וישמש את יומן הטיולים.</p>
 <label for="gemini-api-key" style="display:block;font-weight:600;margin-bottom:7px">מפתח API של Gemini</label>
@@ -92,6 +98,14 @@ if (isStandalone) {
   const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
   if (isIOS && isSafari) installHelp.style.display = 'block';
 }
+const settingsToggle = document.getElementById('settings-toggle');
+const aiSettingsPanel = document.getElementById('ai-settings');
+settingsToggle.addEventListener('click', () => {
+  const willOpen = aiSettingsPanel.hidden;
+  aiSettingsPanel.hidden = !willOpen;
+  settingsToggle.setAttribute('aria-expanded', String(willOpen));
+  if (willOpen) aiSettingsPanel.scrollIntoView({behavior:'smooth', block:'start'});
+});
 // מפתח Gemini נשמר מקומית בלבד, תחת מפתח נפרד מנתוני הטיול.
 const GEMINI_KEY_STORAGE = 'travelJournalGeminiApiKey';
 const geminiKeyInput = document.getElementById('gemini-api-key');
