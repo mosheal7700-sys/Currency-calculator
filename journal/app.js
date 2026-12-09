@@ -25,9 +25,9 @@ function loadTrips(){
   const raw=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');
   let changed=false;
   const normalized=raw.map(t=>{
-   if(Array.isArray(t.days)) return {...t,days:t.days.map(d=>({...d,id:d.id||uid(),date:d.date||'',collapsed:!!d.collapsed,places:(d.places||[]).map(normalizePlace)}))};
+   if(Array.isArray(t.days)) return {...t,days:t.days.map(d=>({...d,id:d.id||uid(),date:d.date||'',collapsed:!!d.collapsed,routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
    changed=true;
-   return {...t,days:[{id:uid(),date:'',places:(t.places||[]).map(normalizePlace)}]};
+   return {...t,days:[{id:uid(),date:'',routeCollapsed:true,publicTransit:true,segmentModes:{},segmentRecommendations:{},places:(t.places||[]).map(normalizePlace)}]};
   });
   if(changed)localStorage.setItem(STORAGE_KEY,JSON.stringify(normalized));
   return normalized;
@@ -60,6 +60,33 @@ function navLinks(p){
  const q=mapsQuery(p);if(!q)return '';
  return `<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}">פתיחה ב-Google Maps</a><a target="_blank" rel="noopener" href="https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes">ניווט ב-Waze</a>`;
 }
+function routeSegments(day){
+ const places=day.places||[];const anchor=(day.anchor||'').trim();const segments=[];
+ const placeLabel=p=>p?(p.name||p.searchText||p.address||'מקום ללא שם'):'';
+ if(anchor&&places.length)segments.push({fromId:'anchor',toId:places[0].id,from:anchor,to:placeLabel(places[0])});
+ for(let i=0;i<places.length-1;i++)segments.push({fromId:places[i].id,toId:places[i+1].id,from:placeLabel(places[i]),to:placeLabel(places[i+1])});
+ return segments;
+}
+function routeUrl(segment,mode){
+ const params=new URLSearchParams({api:'1',origin:segment.from,destination:segment.to,travelmode:mode});
+ if(mode==='transit')params.set('dir_action','navigate');
+ return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+function renderRoutePanel(day,di){
+ const segments=routeSegments(day);const open=!day.routeCollapsed;
+ return `<section class="route-panel ${open?'route-open':'route-closed'}">
+  <div class="route-panel-head"><strong>🗺️ מסלול ותחבורה</strong><button type="button" class="route-toggle" data-toggle-route="${di}" aria-expanded="${open}">${open?'− הסתר מסלול':'＋ הצג מסלול'}</button></div>
+  ${open?`<div class="route-panel-body">
+   <label class="transit-toggle"><input type="checkbox" data-public-transit="${di}" ${day.publicTransit!==false?'checked':''}> הצג גם תחבורה ציבורית</label>
+   ${segments.length?segments.map((seg,i)=>{
+    const key=`${seg.fromId}__${seg.toId}`;const recommended=day.segmentRecommendations?.[key]||'';const selected=day.segmentModes?.[key]||recommended;
+    const modes=[['walking','🚶 הליכה'],...(day.publicTransit!==false?[['transit','🚌 תחבורה ציבורית']]:[]),['driving','🚗 רכב']];
+    return `<div class="route-segment"><div class="route-segment-title"><strong>מקטע ${i+1}</strong>${recommended?`<span class="route-recommendation">המלצת AI: ${recommended==='walking'?'הליכה':recommended==='transit'?'תחבורה ציבורית':'רכב'}</span>`:''}</div><div class="route-segment-pair">${esc(seg.from)} <span>←</span> ${esc(seg.to)}</div><div class="route-mode-buttons">${modes.map(([mode,label])=>`<button type="button" class="route-mode ${selected===mode?'selected':''} ${recommended===mode?'recommended':''}" data-route-mode="${mode}" data-route-day="${di}" data-route-key="${esc(key)}" data-route-url="${esc(routeUrl(seg,mode))}">${label}</button>`).join('')}</div></div>`;
+   }).join(''):`<p class="hint">הוסף לפחות שני אתרים, או הגדר נקודת עוגן ומקום ראשון, כדי להציג מקטעי ניווט.</p>`}
+   <p class="hint">הקישורים פותחים כל מקטע ב-Google Maps. זמני הנסיעה והמסלול מתעדכנים שם; המלצת AI היא הערכה כללית בלבד.</p>
+  </div>`:''}
+ </section>`;
+}
 function renderDays(){
  $('days').innerHTML=draftDays.map((d,di)=>`<section class="day-card ${d.collapsed?'day-collapsed':''}" data-day="${di}">
   <div class="day-head">
@@ -74,6 +101,7 @@ function renderDays(){
     </label>
     <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
    </div>
+   ${renderRoutePanel(d,di)}
    <div class="day-places">${(d.places||[]).map((p,pi)=>renderPlace(p,di,pi)).join('')}</div>
    <div class="day-add-actions">
     <button type="button" class="secondary small add-place" data-add-place="${di}">＋ הוסף מיקום</button>
@@ -127,7 +155,7 @@ function readInputs(){
 }
 function addDay(autoOpen=false){
  readInputs();
- const day={id:uid(),date:'',collapsed:false,places:[]};draftDays.push(day);
+ const day={id:uid(),date:'',collapsed:false,routeCollapsed:true,publicTransit:true,segmentModes:{},segmentRecommendations:{},places:[]};draftDays.push(day);
  if(autoOpen)day.places.push({...normalizePlace({}),expanded:true});
  renderDays();
  const di=draftDays.length-1;
@@ -141,7 +169,7 @@ function addPlace(di){
 }
 function save(){
  readInputs();
- const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',collapsed:!!d.collapsed,places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
+ const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
  if(editingId){const i=trips.findIndex(x=>x.id===editingId);if(i>=0)trips[i]=t;else trips.unshift(t)}else trips.unshift(t);
  persist();render();closeEditor();toast('הטיול נשמר במכשיר');
 }
@@ -199,8 +227,8 @@ function exportTrip(t){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(t.name||'trip').replace(/[\\/:*?"<>|]/g,'_')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 function normalizeImportedTrip(t){
- if(Array.isArray(t.days))return {...t,id:uid(),days:t.days.map(d=>({...d,id:uid(),places:(d.places||[]).map(normalizePlace)}))};
- return {...t,id:uid(),days:[{id:uid(),date:'',places:(t.places||[]).map(normalizePlace)}]};
+ if(Array.isArray(t.days))return {...t,id:uid(),days:t.days.map(d=>({...d,id:uid(),routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
+ return {...t,id:uid(),days:[{id:uid(),date:'',routeCollapsed:true,publicTransit:true,segmentModes:{},segmentRecommendations:{},places:(t.places||[]).map(normalizePlace)}]};
 }
 async function handleShareHash(){
  const match=location.hash.match(/^#share=(.+)$/);if(!match)return;
@@ -244,13 +272,24 @@ async function organizeDay(di){
  const button=document.querySelector(`[data-organize-day="${di}"]`);
  if(button){button.disabled=true;button.textContent='Gemini מסדר…'}
  try{
-  const raw=await gemini(`אתה מתכנן טיול עירוני. הצע סדר ביקור הגיוני בנקודות העניין הבאות, ביחס לנקודת העוגן: "${anchor}". אין לך כלי מפות או חישוב מסלול חי, לכן השתמש רק בהיכרותך הכללית עם הגאוגרפיה של המקומות. אל תטען שמדדת מרחקים ואל תמציא מרחקים או זמני הליכה. קבץ מקומות סמוכים ברצף, צמצם חזרות מיותרות, ואם לא ניתן לקבוע קרבה בביטחון אמור זאת. החזר JSON בלבד: {"orderedIndices":[מספרי האינדקס המקוריים בסדר המוצע, כל אחד פעם אחת],"explanation":"הסבר קצר בעברית על ההיגיון ורמת הביטחון"}. נקודות: ${JSON.stringify(places)}. נקודת העוגן היא נקודת המוצא; אין להוסיף אותה לרשימת נקודות העניין.`);
+  const raw=await gemini(`אתה מתכנן טיול עירוני. הצע סדר ביקור הגיוני בנקודות העניין הבאות, ביחס לנקודת העוגן: "${anchor}". אין לך כלי מפות, נתוני תחבורה בזמן אמת או חישוב מסלול חי. השתמש רק בהיכרותך הכללית, ואל תמציא מרחקים, זמני נסיעה, לוחות זמנים או עומסי תנועה. הצע לכל מקטע בין נקודת המוצא/העוגן לנקודה הראשונה ובין כל שתי נקודות עוקבות אמצעי תחבורה כללי: walking, transit או driving. אם אין לך ביטחון, בחר walking בעיר קומפקטית או driving אחרת, וציין confidence נמוך. החזר JSON בלבד: {"orderedIndices":[מספרי האינדקס המקוריים בסדר המוצע, כל אחד פעם אחת],"segmentModes":[{"fromIndex":"anchor או אינדקס המקור המקורי","toIndex":אינדקס היעד המקורי,"mode":"walking|transit|driving","confidence":"low|medium|high"}],"explanation":"הסבר קצר בעברית על ההיגיון ורמת הביטחון"}. נקודות: ${JSON.stringify(places)}. נקודת העוגן היא נקודת המוצא; אין להוסיף אותה לרשימת נקודות העניין.`);
   const obj=parseGeminiJson(raw),order=obj.orderedIndices;
   if(!Array.isArray(order)||order.length!==day.places.length||new Set(order).size!==day.places.length||order.some(n=>!Number.isInteger(n)||n<0||n>=day.places.length))throw new Error('הצעת הסדר שהתקבלה אינה תקינה');
   const proposed=order.map(i=>day.places[i]);
   const preview=order.map((i,k)=>`${k+1}. ${places[i].name}`).join('\\n');
   if(confirm(`הצעת סדר ליום ${di+1}, ביחס ל"${anchor}":\\n\\n${preview}\\n\\nהסבר: ${obj.explanation||'סידור לפי קרבה משוערת'}\\n\\nהסדר מבוסס על ידע כללי ולא על מדידת מפה. להחיל את הסדר?`)){
-   day.places=proposed;renderDays();toast('סדר נקודות העניין עודכן');
+   day.places=proposed;
+   const recommendations={};
+   if(Array.isArray(obj.segmentModes)){
+    for(const item of obj.segmentModes){
+     const to=places[item.toIndex] ? day.places.find(p=>p.id===places[item.toIndex].id) : null;
+     if(!to||!['walking','transit','driving'].includes(item.mode))continue;
+     const fromId=item.fromIndex==='anchor'?'anchor':(places[item.fromIndex]?.index!==undefined?day.places.find(p=>p.id===places[item.fromIndex].id)?.id:null);
+     if(fromId)recommendations[`${fromId}__${to.id}`]=item.mode;
+    }
+   }
+   day.segmentRecommendations=recommendations;
+   renderDays();toast('סדר האתרים והמלצות התחבורה עודכנו');
   }
  }catch(err){toast(err.message||'לא ניתן לסדר את היום כרגע')}
  finally{const b=document.querySelector(`[data-organize-day="${di}"]`);if(b){b.disabled=false;b.textContent='✨ הצע סדר לפי אזורים'}}
@@ -357,8 +396,11 @@ $('days').addEventListener('input',e=>{
  const el=e.target;
  if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;const field=el.dataset.placeField;if(['searchText','name','town','address'].includes(field)){const card=el.closest('.place-editor');const links=card?.querySelector('.place-links');if(links)links.innerHTML=navLinks(draftDays[d].places[p]);const title=el.closest('.place')?.querySelector('.place-title');if(title&&(!draftDays[d].places[p].detailsVisible||field==='name'))title.textContent=draftDays[d].places[p].name||draftDays[d].places[p].searchText||`מיקום ${p+1} – טרם הוגדר`;}}}
  if(el.dataset.dayDate!==undefined){const d=+el.dataset.dayDate;if(draftDays[d])draftDays[d].date=el.value}
+ if(el.dataset.publicTransit!==undefined){const d=+el.dataset.publicTransit;if(draftDays[d]){draftDays[d].publicTransit=el.checked;renderDays()}}
 });
 $('days').addEventListener('click',e=>{
+ const routeToggle=e.target.closest('[data-toggle-route]');if(routeToggle){readInputs();const d=+routeToggle.dataset.toggleRoute;if(draftDays[d]){draftDays[d].routeCollapsed=!draftDays[d].routeCollapsed;renderDays()}return}
+ const routeMode=e.target.closest('[data-route-mode]');if(routeMode){const d=+routeMode.dataset.routeDay;if(draftDays[d]){draftDays[d].segmentModes=draftDays[d].segmentModes||{};draftDays[d].segmentModes[routeMode.dataset.routeKey]=routeMode.dataset.routeMode;window.open(routeMode.dataset.routeUrl,'_blank','noopener');renderDays()}return}
  const organize=e.target.closest('[data-organize-day]');if(organize){organizeDay(+organize.dataset.organizeDay);return}
  const up=e.target.closest('[data-move-up]');if(up){const [d,p]=up.dataset.moveUp.split('-').map(Number);movePlace(d,p,-1);return}
  const down=e.target.closest('[data-move-down]');if(down){const [d,p]=down.dataset.moveDown.split('-').map(Number);movePlace(d,p,1);return}
