@@ -25,7 +25,7 @@ function loadTrips(){
   const raw=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');
   let changed=false;
   const normalized=raw.map(t=>{
-   if(Array.isArray(t.days)) return {...t,days:t.days.map(d=>({...d,id:d.id||uid(),date:d.date||'',places:(d.places||[]).map(normalizePlace)}))};
+   if(Array.isArray(t.days)) return {...t,days:t.days.map(d=>({...d,id:d.id||uid(),date:d.date||'',collapsed:!!d.collapsed,places:(d.places||[]).map(normalizePlace)}))};
    changed=true;
    return {...t,days:[{id:uid(),date:'',places:(t.places||[]).map(normalizePlace)}]};
   });
@@ -63,7 +63,7 @@ function navLinks(p){
 function renderDays(){
  $('days').innerHTML=draftDays.map((d,di)=>`<section class="day-card ${d.collapsed?'day-collapsed':''}" data-day="${di}">
   <div class="day-head">
-   <button type="button" class="day-toggle" data-toggle-day="${di}" aria-expanded="${!d.collapsed}"><span class="day-chevron">${d.collapsed?'＋':'−'}</span><strong>יום ${di+1}</strong></button>
+   <div class="day-title-group"><strong class="day-title">יום ${di+1}</strong><button type="button" class="day-toggle" data-toggle-day="${di}" aria-expanded="${!d.collapsed}" aria-label="${d.collapsed?'פתח':'סגור'} את יום ${di+1}">${d.collapsed?'＋ פתח יום':'− סגור יום'}</button></div>
    <button type="button" class="remove-day" data-remove-day="${di}">הסר יום</button>
   </div>
   <div class="day-body" ${d.collapsed?'hidden':''}>

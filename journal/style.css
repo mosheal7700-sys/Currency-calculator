@@ -61,3 +61,17 @@
  .day-add-actions{display:grid;grid-template-columns:1fr 1fr}
  .day-add-actions button{width:100%}
 }
+
+/* Version 8.1: make day open/close action explicit and easy to find */
+.day-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap}
+.day-title-group{display:flex;align-items:center;gap:12px;min-width:0}
+.day-title{color:#173b75;font-size:1.05rem;white-space:nowrap}
+.day-toggle{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 13px;border:1px solid #9bb4d2;border-radius:10px;background:#e5edf7;color:#173b75;font-weight:700;white-space:nowrap}
+.day-toggle:focus-visible{outline:3px solid #6b9bd2;outline-offset:2px}
+.day-collapsed .day-head{padding:2px 0}
+@media(max-width:560px){
+ .day-head{align-items:center}
+ .day-title-group{gap:8px}
+ .day-toggle{font-size:.9rem;padding:8px 10px}
+ .remove-day{margin-right:auto;white-space:nowrap}
+}
