@@ -48,7 +48,7 @@ function openEditor(t=null){
  draftDays=clone(t?.days||[]);
  $('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
  $('tripName').value=t?.name||'';$('tripStart').value=t?.start||'';$('tripEnd').value=t?.end||'';$('tripNotes').value=t?.notes||'';
- renderDays();$('editor').hidden=false;$('editor').scrollIntoView({behavior:'smooth',block:'start'});
+ $('tripDetailsFields').hidden=true;$('tripDetailsToggle').textContent='＋ פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','false');renderDays();$('editor').hidden=false;$('editor').scrollIntoView({behavior:'smooth',block:'start'});
  if(!t){addDay(true)}
 }
 function closeEditor(){$('editor').hidden=true;editingId=null;draftDays=[]}
@@ -61,16 +61,25 @@ function navLinks(p){
  return `<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}">פתיחה ב-Google Maps</a><a target="_blank" rel="noopener" href="https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes">ניווט ב-Waze</a>`;
 }
 function renderDays(){
- $('days').innerHTML=draftDays.map((d,di)=>`<section class="day-card" data-day="${di}">
-  <div class="day-head"><h3>יום ${di+1}</h3><label class="day-date">תאריך <input type="date" data-day-date="${di}" value="${esc(d.date||'')}"></label><button type="button" class="remove-day" data-remove-day="${di}">הסר יום</button></div>
-  <div class="day-ai-organizer">
-   <label>נקודת עוגן לסידור היום
-    <input type="text" data-day-anchor="${di}" value="${esc(d.anchor||'')}" placeholder="למשל: שם המלון או נקודת המוצא">
-   </label>
-   <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
+ $('days').innerHTML=draftDays.map((d,di)=>`<section class="day-card ${d.collapsed?'day-collapsed':''}" data-day="${di}">
+  <div class="day-head">
+   <button type="button" class="day-toggle" data-toggle-day="${di}" aria-expanded="${!d.collapsed}"><span class="day-chevron">${d.collapsed?'＋':'−'}</span><strong>יום ${di+1}</strong></button>
+   <button type="button" class="remove-day" data-remove-day="${di}">הסר יום</button>
   </div>
-  <div class="day-places">${(d.places||[]).map((p,pi)=>renderPlace(p,di,pi)).join('')}</div>
-  <button type="button" class="secondary small add-place" data-add-place="${di}">＋ הוסף מיקום ליום ${di+1}</button>
+  <div class="day-body" ${d.collapsed?'hidden':''}>
+   <label class="day-date">תאריך <input type="date" data-day-date="${di}" value="${esc(d.date||'')}"></label>
+   <div class="day-ai-organizer">
+    <label>נקודת עוגן לסידור היום
+     <input type="text" data-day-anchor="${di}" value="${esc(d.anchor||'')}" placeholder="למשל: שם המלון או נקודת המוצא">
+    </label>
+    <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
+   </div>
+   <div class="day-places">${(d.places||[]).map((p,pi)=>renderPlace(p,di,pi)).join('')}</div>
+   <div class="day-add-actions">
+    <button type="button" class="secondary small add-place" data-add-place="${di}">＋ הוסף מיקום</button>
+    <button type="button" class="secondary small add-day" data-add-day-after="${di}">＋ הוסף יום</button>
+   </div>
+  </div>
  </section>`).join('');
  draftDays.forEach((d,di)=>(d.places||[]).forEach((p,pi)=>{
   if(p.aiAnswer){const box=$(`aiAnswer${di}-${pi}`);if(box){try{JSON.parse(p.aiAnswer);renderAiAnswer(box,p.aiAnswer,di)}catch{}}}
@@ -118,7 +127,7 @@ function readInputs(){
 }
 function addDay(autoOpen=false){
  readInputs();
- const day={id:uid(),date:'',places:[]};draftDays.push(day);
+ const day={id:uid(),date:'',collapsed:false,places:[]};draftDays.push(day);
  if(autoOpen)day.places.push({...normalizePlace({}),expanded:true});
  renderDays();
  const di=draftDays.length-1;
@@ -132,7 +141,7 @@ function addPlace(di){
 }
 function save(){
  readInputs();
- const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
+ const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',collapsed:!!d.collapsed,places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
  if(editingId){const i=trips.findIndex(x=>x.id===editingId);if(i>=0)trips[i]=t;else trips.unshift(t)}else trips.unshift(t);
  persist();render();closeEditor();toast('הטיול נשמר במכשיר');
 }
@@ -156,13 +165,27 @@ async function shareTrip(t){
   const url=new URL(location.href);url.hash='share='+token;
   if(url.href.length>7000){toast('הטיול גדול מדי לקישור. השתמש בייצוא לקובץ.');return}
   const safeName=esc(t.name||'טיול משותף');
-  const htmlFile=`<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeName}</title><body style="font-family:system-ui;text-align:center;padding:32px;background:#f2f5fa;color:#1d2939"><h2>קיבלת טיול: ${safeName}</h2><p>לחץ על הקישור כדי לפתוח ולייבא את הטיול באפליקציית הטיולים.</p><p><a href="${url.href}" style="display:inline-block;background:#1d5795;color:white;padding:13px 22px;border-radius:12px;text-decoration:none">פתח את הטיול</a></p><p style="font-size:12px;color:#667085">הקובץ מכיל קישור לטיול בלבד. מפתח Gemini והגדרות אישיות אינם נכללים בו.</p></body></html>`;
-  const file=new File([htmlFile],`${(t.name||'טיול').replace(/[\\/:*?"<>|]/g,'_')}.html`,{type:'text/html'});
+  const htmlFile=`<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${safeName}</title>
+</head>
+<body style="font-family:system-ui;text-align:center;padding:32px;background:#f2f5fa;color:#1d2939">
+<h2>קיבלת טיול: ${safeName}</h2>
+<p>לחץ על הקישור כדי לפתוח ולייבא את הטיול באפליקציית הטיולים.</p>
+<p><a href="${url.href}" style="display:inline-block;background:#1d5795;color:white;padding:13px 22px;border-radius:12px;text-decoration:none">פתח את הטיול</a></p>
+<p style="font-size:12px;color:#667085">הקובץ מכיל קישור לטיול בלבד. מפתח Gemini והגדרות אישיות אינם נכללים בו.</p>
+</body></html>`;
+  const htmlUtf8='\uFEFF'+htmlFile;
+  const file=new File([htmlUtf8],`${(t.name||'טיול').replace(/[\\/:*?"<>|]/g,'_')}.html`,{type:'text/html;charset=utf-8'});
   if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
    await navigator.share({files:[file],title:`שיתוף טיול: ${t.name||'טיול'}`,text:'קובץ HTML לפתיחת הטיול'});
    toast('חלון השיתוף נפתח');
   }else{
-   const blob=new Blob([htmlFile],{type:'text/html;charset=utf-8'});
+   const blob=new Blob([htmlUtf8],{type:'text/html;charset=utf-8'});
    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
    toast('קובץ HTML הורד. אפשר לצרף אותו להודעת WhatsApp.');
   }
@@ -326,7 +349,7 @@ function startVoiceInput(di,pi,button){
 }
 $('newTripBtn').addEventListener('click',()=>openEditor());
 $('closeEditor').addEventListener('click',closeEditor);
-$('addDayBtn').addEventListener('click',()=>addDay(true));
+$('tripDetailsToggle').addEventListener('click',()=>{const fields=$('tripDetailsFields');fields.hidden=!fields.hidden;$('tripDetailsToggle').textContent=fields.hidden?'＋ פרטי הטיול':'− הסתר פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded',String(!fields.hidden));});
 $('saveTripBtn').addEventListener('click',save);
 $('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays};shareTrip(t)});
 $('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays})});
@@ -345,6 +368,8 @@ $('days').addEventListener('click',e=>{
  const find=e.target.closest('[data-find-place]');if(find){const [d,p]=find.dataset.findPlace.split('-').map(Number);findPlace(d,p);return}
  const ask=e.target.closest('[data-ask-place]');if(ask){const [d,p]=ask.dataset.askPlace.split('-').map(Number);askAboutPlace(d,p);return}
  const add=e.target.closest('[data-add-place]');if(add){addPlace(+add.dataset.addPlace);return}
+ const addDayAfter=e.target.closest('[data-add-day-after]');if(addDayAfter){addDay(false);return}
+ const toggleDay=e.target.closest('[data-toggle-day]');if(toggleDay){readInputs();const d=+toggleDay.dataset.toggleDay;if(draftDays[d]){draftDays[d].collapsed=!draftDays[d].collapsed;renderDays()}return}
  const rmDay=e.target.closest('[data-remove-day]');if(rmDay){readInputs();const d=+rmDay.dataset.removeDay;if(confirm(`להסיר את יום ${d+1} וכל המקומות שבו?`)){draftDays.splice(d,1);renderDays()}return}
  const rm=e.target.closest('[data-remove-place]');if(rm){readInputs();const [d,p]=rm.dataset.removePlace.split('-').map(Number);draftDays[d].places.splice(p,1);renderDays();return}
  const close=e.target.closest('[data-close-place]');if(close){readInputs();const [d,p]=close.dataset.closePlace.split('-').map(Number);draftDays[d].places[p].expanded=false;renderDays();return}

@@ -16,9 +16,12 @@
 <section id="editor" class="panel" hidden>
 <div class="panel-head"><h2 id="editorTitle">טיול חדש</h2><button id="closeEditor" class="plain" aria-label="סגור">✕</button></div>
 <label>שם הטיול<input id="tripName" maxlength="100" placeholder="לדוגמה: וייטנאם 2027"></label>
+<div class="trip-details-toggle-row"><button id="tripDetailsToggle" type="button" class="secondary small" aria-expanded="false">＋ פרטי הטיול</button></div>
+<div id="tripDetailsFields" hidden>
 <div class="two"><label>תאריך התחלה<input id="tripStart" type="date"></label><label>תאריך סיום<input id="tripEnd" type="date"></label></div>
 <label>הערות כלליות<textarea id="tripNotes" rows="3" placeholder="רעיונות, מידע חשוב ותכנון כללי"></textarea></label>
-<div class="section-head"><h3>תכנון לפי ימים</h3><button id="addDayBtn" class="secondary small">＋ הוסף יום</button></div>
+</div>
+<div class="section-head"><h3>תכנון לפי ימים</h3></div>
 <div id="days"></div>
 <div class="actions"><button id="saveTripBtn" class="primary">שמור טיול</button><button id="shareTripBtn" class="secondary">שתף טיול בוואטסאפ</button><button id="exportTripBtn" class="secondary">ייצא לקובץ</button></div>
 <p class="hint">המידע נשמר במכשיר זה. זיהוי מקומות ושאלות ל-Gemini דורשים חיבור לאינטרנט ומפתח API שנשמר בדף הבית. הניווט נפתח לפי שם המקום והיישוב ב-Google Maps או ב-Waze. שיתוף וייצוא מעבירים את פרטי הטיול בלבד, ללא מפתח ה-API.</p>

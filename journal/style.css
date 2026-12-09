@@ -46,3 +46,18 @@
     flex:0 0 auto;
   }
 }
+
+/* Version 8: collapsible trip details and day sections */
+.trip-details-toggle-row{display:flex;justify-content:flex-start;margin:8px 0}
+.day-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.day-toggle{display:flex;align-items:center;gap:9px;background:transparent;color:#173b75;padding:6px 8px;font-weight:700;text-align:right}
+.day-chevron{display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;border-radius:7px;background:#e5edf7;color:#214b7b;font-size:1rem}
+.day-body[hidden],#tripDetailsFields[hidden]{display:none}
+.day-add-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.day-add-actions button{flex:0 0 auto}
+.day-card.day-collapsed{padding-bottom:10px}
+@media(max-width:560px){
+ .day-head{align-items:center}
+ .day-add-actions{display:grid;grid-template-columns:1fr 1fr}
+ .day-add-actions button{width:100%}
+}
