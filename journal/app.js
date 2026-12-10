@@ -65,6 +65,8 @@ function routeSegments(day){
  const placeLabel=p=>p?(p.name||p.searchText||p.address||'מקום ללא שם'):'';
  if(anchor&&places.length)segments.push({fromId:'anchor',toId:places[0].id,from:anchor,to:placeLabel(places[0])});
  for(let i=0;i<places.length-1;i++)segments.push({fromId:places[i].id,toId:places[i+1].id,from:placeLabel(places[i]),to:placeLabel(places[i+1])});
+ const endAnchor=(day.endAnchor||'').trim();
+ if(endAnchor&&places.length)segments.push({fromId:places[places.length-1].id,toId:'endAnchor',from:placeLabel(places[places.length-1]),to:endAnchor});
  return segments;
 }
 function routeUrl(segment,mode){
@@ -74,21 +76,22 @@ function routeUrl(segment,mode){
 }
 function fullDayRouteUrl(day,mode){
  const places=day.places||[];
- if(places.length<2)return '';
+ if(!places.length)return '';
  const label=p=>(p.address||[p.name||p.searchText,p.town].filter(Boolean).join(', ')||p.searchText||'').trim();
- const anchor=(day.anchor||'').trim();
- const origin=anchor||label(places[0]);
- const destination=label(places[places.length-1]);
+ const hasStart=!!(day.anchor||'').trim(),hasEnd=!!(day.endAnchor||'').trim();
+ const origin=hasStart?(day.anchor||'').trim():label(places[0]);
+ const destination=hasEnd?(day.endAnchor||'').trim():label(places[places.length-1]);
  if(!origin||!destination)return '';
  const params=new URLSearchParams({api:'1',origin,destination,travelmode:mode});
- const middle=anchor?places.slice(0,-1):places.slice(1,-1);
- if(middle.length)params.set('waypoints',middle.map(label).filter(Boolean).join('|'));
+ const waypointPlaces=places.slice(hasStart?0:1,hasEnd?places.length:places.length-1);
+ const waypoints=waypointPlaces.map(label).filter(Boolean);
+ if(waypoints.length)params.set('waypoints',waypoints.join('|'));
  return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
 function renderRoutePanel(day,di){
  const segments=routeSegments(day);const open=!day.routeCollapsed;
  const modes=[['walking','🚶 הליכה'],...(day.publicTransit!==false?[['transit','🚌 תחבורה ציבורית']]:[]),['driving','🚗 רכב']];
- const hasFullRoute=(day.places||[]).length>=2;
+ const hasFullRoute=(day.places||[]).length>=1;
  return `<section class="route-panel ${open?'route-open':'route-closed'}">
   <div class="route-panel-head"><strong>🗺️ מסלול ותחבורה</strong><button type="button" class="route-toggle" data-toggle-route="${di}" aria-expanded="${open}">${open?'− הסתר מסלול':'＋ הצג מסלול'}</button></div>
   ${open?`<div class="route-panel-body">
@@ -111,9 +114,13 @@ function renderDays(){
   <div class="day-body" ${d.collapsed?'hidden':''}>
    <label class="day-date">תאריך <input type="date" data-day-date="${di}" value="${esc(d.date||'')}"></label>
    <div class="day-ai-organizer">
-    <label>נקודת עוגן לסידור היום
-     <input type="text" data-day-anchor="${di}" value="${esc(d.anchor||'')}" placeholder="למשל: שם המלון או נקודת המוצא">
+    <label>נקודת עוגן – תחילת המסלול
+     <div class="search-input-row"><input type="text" data-day-anchor="${di}" value="${esc(d.anchor||'')}" placeholder="למשל: שם המלון או נקודת המוצא"><button type="button" class="mic-button secondary" data-voice-day="start-${di}" aria-label="הכתבה לנקודת התחלה" title="הכתבה קולית">🎙️</button></div>
     </label>
+    <label>נקודת סיום – חזרה
+     <div class="search-input-row"><input type="text" data-day-end-anchor="${di}" value="${esc(d.endAnchor||'')}" placeholder="למשל: המלון, מלון אחר או הבית"><button type="button" class="mic-button secondary" data-voice-day="end-${di}" aria-label="הכתבה לנקודת סיום" title="הכתבה קולית">🎙️</button></div>
+    </label>
+    <span class="voice-status" id="dayVoiceStatus${di}" aria-live="polite"></span>
     <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
    </div>
    ${renderRoutePanel(d,di)}
@@ -153,7 +160,7 @@ function renderPlace(p,di,pi){
     <div class="place-grid"><label>שם המקום<input data-place-field="name" data-day="${di}" data-place-index="${pi}" value="${esc(p.name)}" placeholder="שם המקום"></label><label>יישוב / עיר<input data-place-field="town" data-day="${di}" data-place-index="${pi}" value="${esc(p.town)}" placeholder="עיר או יישוב"></label></div>
     <label>כתובת<input data-place-field="address" data-day="${di}" data-place-index="${pi}" value="${esc(p.address)}" placeholder="כתובת, אם ידועה"></label>
     <label>הערות אישיות לטיול<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2">${esc(p.notes)}</textarea></label>
-    <div class="ai-question"><label>שאלה על המקום<input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב כאן שאלה"></label><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
+    <div class="ai-question"><label>שאלה על המקום<div class="search-input-row"><input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב או אמור שאלה"><button type="button" class="mic-button secondary" data-voice-question="${di}-${pi}" aria-label="הכתבת שאלה" title="הכתבה קולית">🎙️</button></div></label><span class="voice-status" id="questionVoiceStatus${di}-${pi}" aria-live="polite"></span><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
     <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?esc(p.aiAnswer):''}</div>
    </div>`:''}
    <div class="place-editor-actions"><button type="button" class="remove" data-remove-place="${di}-${pi}">הסר מיקום</button><button type="button" class="primary small" data-close-place="${di}-${pi}">סגור</button></div>
@@ -167,10 +174,11 @@ function readInputs(){
  });
  document.querySelectorAll('[data-day-date]').forEach(el=>{const d=Number(el.dataset.dayDate);if(draftDays[d])draftDays[d].date=el.value});
  document.querySelectorAll('[data-day-anchor]').forEach(el=>{const d=Number(el.dataset.dayAnchor);if(draftDays[d])draftDays[d].anchor=el.value});
+ document.querySelectorAll('[data-day-end-anchor]').forEach(el=>{const d=Number(el.dataset.dayEndAnchor);if(draftDays[d])draftDays[d].endAnchor=el.value});
 }
 function addDay(autoOpen=false){
  readInputs();
- const day={id:uid(),date:'',collapsed:false,routeCollapsed:true,publicTransit:true,segmentModes:{},segmentRecommendations:{},places:[]};draftDays.push(day);
+ const day={id:uid(),date:'',anchor:'',endAnchor:'',collapsed:false,routeCollapsed:true,publicTransit:true,segmentModes:{},segmentRecommendations:{},places:[]};draftDays.push(day);
  if(autoOpen)day.places.push({...normalizePlace({}),expanded:true});
  renderDays();
  const di=draftDays.length-1;
@@ -184,7 +192,7 @@ function addPlace(di){
 }
 function save(){
  readInputs();
- const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
+ const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
  if(editingId){const i=trips.findIndex(x=>x.id===editingId);if(i>=0)trips[i]=t;else trips.unshift(t)}else trips.unshift(t);
  persist();render();closeEditor();toast('הטיול נשמר במכשיר');
 }
@@ -264,8 +272,8 @@ function movePlace(di,pi,delta){
 function movePlaceToDay(di,pi){
  readInputs();if(!draftDays[di]?.places[pi])return;
  if(draftDays.length<2){toast('כדי להעביר מקום, הוסף תחילה יום נוסף');return}
- const choices=draftDays.map((d,i)=>`יום ${i+1}${d.date?' ('+d.date+')':''}`).join('\\n');
- const answer=prompt(`לאיזה יום להעביר את נקודת העניין?\\n${choices}\\nהקלד מספר יום:`,String(Math.min(di+2,draftDays.length)));
+ const choices=draftDays.map((d,i)=>`יום ${i+1}${d.date?' ('+d.date+')':''}`).join('\n');
+ const answer=prompt(`לאיזה יום להעביר את נקודת העניין?\n${choices}\nהקלד מספר יום:`,String(Math.min(di+2,draftDays.length)));
  if(answer===null)return;
  const target=Number(answer)-1;
  if(!Number.isInteger(target)||target<0||target>=draftDays.length){toast('מספר היום אינו תקין');return}
@@ -304,225 +312,60 @@ function extractTransportModes(obj){
 }
 async function organizeDay(di){
  readInputs();
-
- const day=draftDays[di];
- if(!day)return;
-
- if(day.places.length<2){
-  toast('צריך לפחות שתי נקודות עניין כדי לסדר את היום');
-  return;
- }
-
- const anchor=(day.anchor||'').trim();
-
- if(!anchor){
-  toast('הזן תחילה נקודת עוגן, למשל שם המלון');
-  return;
- }
-
- const places=day.places.map((p,i)=>({
-  index:i,
-  name:p.name||p.searchText||'ללא שם',
-  town:p.town||'',
-  address:p.address||''
- }));
-
+ const day=draftDays[di];if(!day)return;
+ if(!day.places.length){toast('הוסף לפחות נקודת עניין אחת כדי לסדר את היום');return}
+ const anchor=(day.anchor||'').trim(),endAnchor=(day.endAnchor||'').trim();
+ if(!anchor||!endAnchor){toast('הזן גם נקודת התחלה וגם נקודת סיום לפני סידור היום');return}
+ const places=day.places.map((p,i)=>({index:i,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
  const button=document.querySelector(`[data-organize-day="${di}"]`);
-
- if(button){
-  button.disabled=true;
-  button.textContent='Gemini מסדר…';
- }
-
+ if(button){button.disabled=true;button.textContent='Gemini מסדר…'}
  try{
-
-  // שלב ראשון: סידור האתרים בלבד
-  const orderRaw=await gemini(
-   `אתה מתכנן טיול.
-סדר את נקודות העניין בסדר ביקור הגיוני ביחס לנקודת העוגן "${anchor}".
-אין לך כלי מפות או נתוני זמן אמת.
-אל תמציא מרחקים או זמני נסיעה.
-
-החזר JSON בלבד במבנה:
-{"orderedIndices":[מספרי האינדקס המקוריים],"explanation":"הסבר קצר בעברית"}
-
-כל אינדקס חייב להופיע פעם אחת בלבד.
-נקודות:
-${JSON.stringify(places)}
-
-נקודת העוגן היא נקודת המוצא ואינה אחת מנקודות העניין.`
-  );
-
-  const orderObj=parseGeminiJson(orderRaw);
-  const order=orderObj.orderedIndices;
-
-  if(
-   !Array.isArray(order)||
-   order.length!==day.places.length||
-   new Set(order).size!==day.places.length||
-   order.some(n=>!Number.isInteger(n)||n<0||n>=day.places.length)
-  ){
-   throw new Error('Gemini החזיר סדר אתרים שאינו תקין. נסה שוב.');
-  }
-
+  const orderRaw=await gemini(`אתה מתכנן טיול. סדר את נקודות העניין בסדר ביקור הגיוני בין נקודת התחלה קבועה לבין נקודת סיום קבועה.
+נקודת התחלה (חובה להישאר ראשונה): "${anchor}".
+נקודת סיום (חובה להישאר אחרונה): "${endAnchor}".
+אסור לשנות, להחליף או לכלול את נקודות הקצה ברשימת נקודות העניין. סדר רק את נקודות העניין שבין שתי נקודות הקצה. אין לך כלי מפות או נתוני זמן אמת; אל תמציא מרחקים או זמני נסיעה.
+החזר JSON בלבד: {"orderedIndices":[מספרי האינדקס המקוריים],"explanation":"הסבר קצר בעברית"}. כל אינדקס חייב להופיע פעם אחת בלבד.
+נקודות העניין:
+${JSON.stringify(places)}`);
+  const orderObj=parseGeminiJson(orderRaw),order=orderObj.orderedIndices;
+  if(!Array.isArray(order)||order.length!==day.places.length||new Set(order).size!==day.places.length||order.some(n=>!Number.isInteger(n)||n<0||n>=day.places.length))throw new Error('Gemini החזיר סדר אתרים שאינו תקין. נסה שוב.');
   const proposed=order.map(i=>day.places[i]);
-
-  // בניית המסלול לפי הסדר החדש
-  const routeStops=[
-   {name:anchor,town:'',address:''},
-   ...proposed.map(p=>({
-    name:p.name||p.searchText||'ללא שם',
-    town:p.town||'',
-    address:p.address||''
-   }))
-  ];
-
+  const routeStops=[{name:anchor},...proposed.map(p=>({name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''})),{name:endAnchor}];
   const expectedCount=routeStops.length-1;
-
-  const routeDescription=routeStops.map((p,i)=>
-   `${i===0?'נקודת מוצא':'תחנה '+i}: ${p.name}${p.town?', '+p.town:''}${p.address?', '+p.address:''}`
-  ).join('\n');
-
-  // שלב שני: בקשה נפרדת להמלצות תחבורה
-  const modePrompt=
-   `המלץ על אמצעי תחבורה אחד לכל מקטע במסלול הבא.
-יש בדיוק ${expectedCount} מקטעים.
-החזר JSON בלבד במבנה:
-{"modes":["walking","transit","driving"]}
-
-חובה להחזיר בדיוק ${expectedCount} מחרוזות.
-מותר להשתמש רק בערכים:
-walking, transit, driving.
-
-כל ערך מתייחס למקטע אחד לפי הסדר.
-אל תחזיר אובייקטים ואל תוסיף הסברים.
-זו המלצה כללית בלבד ללא נתוני מפה או זמן אמת.
-
-המסלול:
-${routeDescription}`;
-
+  const routeDescription=routeStops.map((p,i)=>`${i===0?'נקודת התחלה':i===routeStops.length-1?'נקודת סיום':'תחנה '+i}: ${p.name}${p.town?', '+p.town:''}${p.address?', '+p.address:''}`).join('\n');
+  const modePrompt=`המלץ על אמצעי תחבורה אחד לכל מקטע במסלול הבא. יש בדיוק ${expectedCount} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"]}. חובה להחזיר בדיוק ${expectedCount} מחרוזות, ורק ערכים walking, transit, driving. כל ערך מתייחס למקטע אחד לפי הסדר. ללא הסברים. זו המלצה כללית בלבד ללא נתוני מפה או זמן אמת.\nהמסלול:\n${routeDescription}`;
   let modes=[];
-  let modeError=null;
-
-  // שני ניסיונות לקבלת המלצות תקינות
   for(let attempt=0;attempt<2;attempt++){
-
-   try{
-    const modeRaw=await gemini(
-     modePrompt+
-     (attempt===1
-      ? `\nחשוב: החזר בדיוק ${expectedCount} ערכים במערך modes.`
-      : '')
-    );
-
-    const modeObj=parseGeminiJson(modeRaw);
-    modes=extractTransportModes(modeObj);
-
-    if(
-     modes.length===expectedCount&&
-     modes.every(Boolean)
-    ){
-     break;
-    }
-
-    modeError=new Error('מספר המלצות התחבורה אינו תואם למספר המקטעים');
-
-   }catch(e){
-    modeError=e;
-   }
+   try{const modeRaw=await gemini(modePrompt+(attempt===1?`\nהחזר בדיוק ${expectedCount} ערכים במערך modes.`:''));modes=extractTransportModes(parseGeminiJson(modeRaw));if(modes.length===expectedCount&&modes.every(Boolean))break;}catch{}
   }
-
-  if(
-   modes.length!==expectedCount||
-   !modes.every(Boolean)
-  ){
-   throw new Error(
-    'Gemini הצליח לסדר את האתרים, אך לא החזיר המלצת תחבורה תקינה לכל המקטעים. נסה שוב.'
-   );
+  if(modes.length!==expectedCount||!modes.every(Boolean))throw new Error('Gemini סידר את האתרים, אך לא החזיר המלצת תחבורה תקינה לכל המקטעים. נסה שוב.');
+  const recommendations={};recommendations[`anchor__${proposed[0].id}`]=modes[0];
+  for(let i=1;i<proposed.length;i++)recommendations[`${proposed[i-1].id}__${proposed[i].id}`]=modes[i];
+  recommendations[`${proposed[proposed.length-1].id}__endAnchor`]=modes[modes.length-1];
+  const preview=order.map((i,k)=>`${k+1}. ${places[i].name}`).join('\n');
+  const modeNames={walking:'הליכה',transit:'תחבורה ציבורית',driving:'רכב'};
+  const modePreview=modes.map((m,i)=>`${i+1}. ${modeNames[m]}`).join('\n');
+  if(confirm(`הצעת מסלול ליום ${di+1}:\n\nתחילה: ${anchor}\n\n${preview}\n\nסיום: ${endAnchor}\n\nהמלצות תחבורה לכל המקטעים:\n${modePreview}\n\nההמלצות מבוססות על ידע כללי ולא על מדידת מפה או מידע בזמן אמת.\n\nלהחיל את הסדר וההמלצות?`)){
+   day.places=proposed;day.segmentRecommendations=recommendations;day.segmentModes={};renderDays();toast('סדר האתרים והמלצות התחבורה עודכנו');
   }
-
-  // התאמת ההמלצות למזהי המיקומים באפליקציה
-  const recommendations={};
-
-  recommendations[
-   `anchor__${proposed[0].id}`
-  ]=modes[0];
-
-  for(let i=1;i<proposed.length;i++){
-   recommendations[
-    `${proposed[i-1].id}__${proposed[i].id}`
-   ]=modes[i];
-  }
-
-  const preview=order.map((i,k)=>
-   `${k+1}. ${places[i].name}`
-  ).join('\n');
-
-  const modeNames={
-   walking:'הליכה',
-   transit:'תחבורה ציבורית',
-   driving:'רכב'
-  };
-
-  const modePreview=modes.map((m,i)=>
-   `${i+1}. ${modeNames[m]}`
-  ).join('\n');
-
-  // אישור המשתמש לפני שמירת הסדר
-  if(confirm(
-   `הצעת סדר ליום ${di+1}, ביחס ל"${anchor}":
-
-${preview}
-
-המלצות התחבורה של AI:
-${modePreview}
-
-ההמלצות מבוססות על ידע כללי ולא על מדידת מפה או מידע בזמן אמת.
-
-להחיל את הסדר וההמלצות?`
-  )){
-
-   day.places=proposed;
-   day.segmentRecommendations=recommendations;
-   day.segmentModes={};
-
-   renderDays();
-
-   toast('סדר האתרים והמלצות התחבורה עודכנו');
-  }
-
- }catch(err){
-
-  toast(err.message||'לא ניתן לסדר את היום כרגע');
-
- }finally{
-
-  const b=document.querySelector(`[data-organize-day="${di}"]`);
-
-  if(b){
-   b.disabled=false;
-   b.textContent='✨ הצע סדר לפי אזורים';
-  }
- }
+ }catch(err){toast(err.message||'לא ניתן לסדר את היום כרגע')}
+ finally{const b=document.querySelector(`[data-organize-day="${di}"]`);if(b){b.disabled=false;b.textContent='✨ הצע סדר לפי אזורים'}}
 }
-
 function renderAiAnswer(container, raw, di){
  let obj=null;try{obj=JSON.parse(raw)}catch{}
- if(!obj||typeof obj!=='object'||!Array.isArray(obj.candidates)){
-  container.innerHTML=`<div class="ai-answer-text">${esc(raw)}</div>`;return;
- }
- const candidates=obj.candidates.slice(0,12);
- container.innerHTML=`<div class="ai-answer-text">${esc(obj.answer||'')}</div>`+
+ const answerText=(!obj||typeof obj!=='object')?String(raw):(obj.answer||String(raw));
+ const candidates=Array.isArray(obj?.candidates)?obj.candidates.slice(0,12):[];
+ container.innerHTML=`<div class="ai-answer-text">${esc(answerText)}</div><button type="button" class="secondary small" data-speak-answer="${di}">🔊 הקרא תשובה</button>`+
   (candidates.length?`<div class="ai-candidates"><strong>מקומות שאפשר להוסיף לטיול</strong>${candidates.map((c,i)=>`<div class="ai-candidate"><strong>${esc(c.name||'מקום ללא שם')}</strong><p>${esc([c.town,c.description].filter(Boolean).join(' · '))}</p><button type="button" class="secondary small" data-add-ai-candidate="${i}" data-source-day="${di}">＋ הוסף כנקודת עניין</button></div>`).join('')}</div>`:'');
  container.dataset.candidates=JSON.stringify(candidates);
 }
 function addAiCandidate(button){
  const candidates=JSON.parse(button.closest('.ai-answer').dataset.candidates||'[]');
  const c=candidates[Number(button.dataset.addAiCandidate)];if(!c)return;
- const dayNames=draftDays.map((d,i)=>`יום ${i+1}`).join('\\n');
+ const dayNames=draftDays.map((d,i)=>`יום ${i+1}`).join('\n');
  let target=Number(button.dataset.sourceDay);
  if(draftDays.length>1){
-  const answer=prompt(`לאיזה יום להוסיף את "${c.name}"?\\n${dayNames}\\nהקלד מספר יום:`,String(target+1));
+  const answer=prompt(`לאיזה יום להוסיף את "${c.name}"?\n${dayNames}\nהקלד מספר יום:`,String(target+1));
   if(answer===null)return;target=Number(answer)-1;
  }
  if(!Number.isInteger(target)||target<0||target>=draftDays.length){toast('מספר היום אינו תקין');return}
@@ -587,16 +430,37 @@ function startVoiceInput(di,pi,button){
  button.classList.add('recording');button.textContent='■';if(status)status.textContent='מקשיב… דבר עכשיו';
  recognition.onresult=event=>{
   let finalText='',interim='';
-  for(let i=event.resultIndex;i<event.results.length;i++){
-   const text=event.results[i][0]?.transcript||'';
-   if(event.results[i].isFinal)finalText+=text;else interim+=text;
-  }
+  for(let i=event.resultIndex;i<event.results.length;i++){const t=event.results[i][0]?.transcript||'';if(event.results[i].isFinal)finalText+=t;else interim+=t;}
   const value=(finalText||interim).trim();
-  if(value){input.value=value;const p=draftDays[di]?.places[pi];if(p)p.searchText=value;const links=input.closest('.place-editor')?.querySelector('.place-links');if(links&&p)links.innerHTML=navLinks(p);const title=input.closest('.place')?.querySelector('.place-title');if(title&&p&&!p.detailsVisible)title.textContent=value;}
+  if(value){
+   input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));
+   const p=draftDays[di]?.places[pi];if(p){p.searchText=value;const links=input.closest('.place-editor')?.querySelector('.place-links');if(links)links.innerHTML=navLinks(p);const title=input.closest('.place')?.querySelector('.place-title');if(title&&p&&!p.detailsVisible)title.textContent=value;}
+  }
  };
  recognition.onerror=event=>{if(status)status.textContent=event.error==='not-allowed'?'נדרשת הרשאת מיקרופון': 'לא ניתן לבצע הכתבה. אפשר לנסות שוב.'};
  recognition.onend=()=>{button.classList.remove('recording');button.textContent='🎙️';if(status&&status.textContent==='מקשיב… דבר עכשיו')status.textContent='';if(activeRecognition===recognition)activeRecognition=null};
  try{recognition.start()}catch{activeRecognition=null;button.classList.remove('recording');button.textContent='🎙️';if(status)status.textContent='לא ניתן להפעיל מיקרופון כרגע'}
+}
+function startVoiceForField(input,button,status){
+ const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SpeechRecognition){toast('הכתבה קולית אינה נתמכת בדפדפן הזה. אפשר להשתמש בהקלדה או בהכתבה של המקלדת.');return}
+ if(activeRecognition){try{activeRecognition.stop()}catch{};activeRecognition=null;return}
+ if(!input)return;
+ const recognition=new SpeechRecognition();activeRecognition=recognition;recognition.lang='he-IL';recognition.interimResults=true;recognition.continuous=false;recognition.maxAlternatives=1;
+ button.classList.add('recording');button.textContent='■';if(status)status.textContent='מקשיב… דבר עכשיו';
+ recognition.onresult=event=>{let finalText='',interim='';for(let i=event.resultIndex;i<event.results.length;i++){const t=event.results[i][0]?.transcript||'';if(event.results[i].isFinal)finalText+=t;else interim+=t;}const value=(finalText||interim).trim();if(value){input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));}};
+ recognition.onerror=event=>{if(status)status.textContent=event.error==='not-allowed'?'נדרשת הרשאת מיקרופון':'לא ניתן לבצע הכתבה. אפשר לנסות שוב.'};
+ recognition.onend=()=>{button.classList.remove('recording');button.textContent='🎙️';if(status&&status.textContent==='מקשיב… דבר עכשיו')status.textContent='';if(activeRecognition===recognition)activeRecognition=null};
+ try{recognition.start()}catch{activeRecognition=null;button.classList.remove('recording');button.textContent='🎙️';if(status)status.textContent='לא ניתן להפעיל מיקרופון כרגע'}
+}
+function speakAnswer(button){
+ const box=button.closest('.ai-answer');const text=box?.querySelector('.ai-answer-text')?.textContent?.trim();
+ if(!text){toast('אין תשובה להקראה');return}
+ if(!('speechSynthesis'in window)||!('SpeechSynthesisUtterance'in window)){toast('הקראת טקסט אינה נתמכת בדפדפן הזה');return}
+ if(window.speechSynthesis.speaking){window.speechSynthesis.cancel();button.textContent='🔊 הקרא תשובה';return}
+ const utterance=new SpeechSynthesisUtterance(text);utterance.lang='he-IL';utterance.rate=0.95;
+ const voices=window.speechSynthesis.getVoices();const hebrew=voices.find(v=>/^he(-|_)/i.test(v.lang));if(hebrew)utterance.voice=hebrew;
+ utterance.onend=()=>{button.textContent='🔊 הקרא תשובה'};utterance.onerror=()=>{button.textContent='🔊 הקרא תשובה';toast('לא ניתן להקריא את התשובה במכשיר הזה')};button.textContent='■ עצור הקראה';window.speechSynthesis.speak(utterance);
 }
 $('newTripBtn').addEventListener('click',()=>openEditor());
 $('closeEditor').addEventListener('click',closeEditor);
@@ -608,6 +472,8 @@ $('days').addEventListener('input',e=>{
  const el=e.target;
  if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;const field=el.dataset.placeField;if(['searchText','name','town','address'].includes(field)){const card=el.closest('.place-editor');const links=card?.querySelector('.place-links');if(links)links.innerHTML=navLinks(draftDays[d].places[p]);const title=el.closest('.place')?.querySelector('.place-title');if(title&&(!draftDays[d].places[p].detailsVisible||field==='name'))title.textContent=draftDays[d].places[p].name||draftDays[d].places[p].searchText||`מיקום ${p+1} – טרם הוגדר`;}}}
  if(el.dataset.dayDate!==undefined){const d=+el.dataset.dayDate;if(draftDays[d])draftDays[d].date=el.value}
+ if(el.dataset.dayAnchor!==undefined){const d=+el.dataset.dayAnchor;if(draftDays[d])draftDays[d].anchor=el.value}
+ if(el.dataset.dayEndAnchor!==undefined){const d=+el.dataset.dayEndAnchor;if(draftDays[d])draftDays[d].endAnchor=el.value}
  if(el.dataset.publicTransit!==undefined){const d=+el.dataset.publicTransit;if(draftDays[d]){draftDays[d].publicTransit=el.checked;renderDays()}}
 });
 $('days').addEventListener('click',e=>{
@@ -619,6 +485,9 @@ $('days').addEventListener('click',e=>{
  const move=e.target.closest('[data-move-day]');if(move){const [d,p]=move.dataset.moveDay.split('-').map(Number);movePlaceToDay(d,p);return}
  const candidate=e.target.closest('[data-add-ai-candidate]');if(candidate){addAiCandidate(candidate);return}
  const voice=e.target.closest('[data-voice]');if(voice){const [d,p]=voice.dataset.voice.split('-').map(Number);startVoiceInput(d,p,voice);return}
+ const dayVoice=e.target.closest('[data-voice-day]');if(dayVoice){const [kind,index]=dayVoice.dataset.voiceDay.split('-');const d=Number(index);const selector=kind==='start'?`[data-day-anchor="${d}"]`:`[data-day-end-anchor="${d}"]`;startVoiceForField(document.querySelector(selector),dayVoice,$(`dayVoiceStatus${d}`));return}
+ const questionVoice=e.target.closest('[data-voice-question]');if(questionVoice){const [d,p]=questionVoice.dataset.voiceQuestion.split('-').map(Number);startVoiceForField($(`aiQuestion${d}-${p}`),questionVoice,$(`questionVoiceStatus${d}-${p}`));return}
+ const speak=e.target.closest('[data-speak-answer]');if(speak){speakAnswer(speak);return}
  const find=e.target.closest('[data-find-place]');if(find){const [d,p]=find.dataset.findPlace.split('-').map(Number);findPlace(d,p);return}
  const ask=e.target.closest('[data-ask-place]');if(ask){const [d,p]=ask.dataset.askPlace.split('-').map(Number);askAboutPlace(d,p);return}
  const add=e.target.closest('[data-add-place]');if(add){addPlace(+add.dataset.addPlace);return}
