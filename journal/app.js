@@ -278,51 +278,234 @@ function parseGeminiJson(raw){
  if(start<0||end<=start)throw new Error('Gemini לא החזיר מבנה נתונים צפוי');
  return JSON.parse(cleaned.slice(start,end+1));
 }
-async function organizeDay(di){
- readInputs();const day=draftDays[di];if(!day)return;
- if(day.places.length<2){toast('צריך לפחות שתי נקודות עניין כדי לסדר את היום');return}
- const anchor=(day.anchor||'').trim();
- if(!anchor){toast('הזן תחילה נקודת עוגן, למשל שם המלון');return}
- const places=day.places.map((p,i)=>({index:i,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
- const button=document.querySelector(`[data-organize-day="${di}"]`);
- if(button){button.disabled=true;button.textContent='Gemini מסדר…'}
- try{
-  const raw=await gemini(`אתה מתכנן טיול עירוני. הצע סדר ביקור הגיוני בנקודות העניין הבאות, ביחס לנקודת העוגן: "${anchor}". אין לך כלי מפות, נתוני תחבורה בזמן אמת או חישוב מסלול חי. השתמש רק בהיכרותך הכללית, ואל תמציא מרחקים, זמני נסיעה, לוחות זמנים או עומסי תנועה. חובה להחזיר המלצת תחבורה נפרדת לכל מקטע: מהעוגן לנקודה הראשונה, ואז בין כל שתי נקודות עוקבות בסדר המוצע. עבור כל מקטע החזר fromIndex (הערך "anchor" למקטע הראשון או האינדקס המקורי של נקודת המוצא), toIndex (האינדקס המקורי של נקודת היעד), mode בדיוק אחד מהערכים walking, transit, driving. אל תדלג על מקטעים.  אם אין לך ביטחון, בחר walking בעיר קומפקטית או driving אחרת, וציין confidence נמוך. החזר JSON בלבד: {"orderedIndices":[מספרי האינדקס המקוריים בסדר המוצע, כל אחד פעם אחת],"segmentModes":[{"fromIndex":"anchor או אינדקס המקור המקורי","toIndex":אינדקס היעד המקורי,"mode":"walking|transit|driving","confidence":"low|medium|high"}],"explanation":"הסבר קצר בעברית על ההיגיון ורמת הביטחון"}. נקודות: ${JSON.stringify(places)}. נקודת העוגן היא נקודת המוצא; אין להוסיף אותה לרשימת נקודות העניין.`);
-  const obj=parseGeminiJson(raw),order=obj.orderedIndices;
-  if(!Array.isArray(order)||order.length!==day.places.length||new Set(order).size!==day.places.length||order.some(n=>!Number.isInteger(n)||n<0||n>=day.places.length))throw new Error('הצעת הסדר שהתקבלה אינה תקינה');
-  const proposed=order.map(i=>day.places[i]);
-  const preview=order.map((i,k)=>`${k+1}. ${places[i].name}`).join('\\n');
-  if(confirm(`הצעת סדר ליום ${di+1}, ביחס ל"${anchor}":\\n\\n${preview}\\n\\nהסבר: ${obj.explanation||'סידור לפי קרבה משוערת'}\\n\\nהסדר מבוסס על ידע כללי ולא על מדידת מפה. להחיל את הסדר?`)){
-   day.places=proposed;
-   const recommendations={};
-   const rawModes=Array.isArray(obj.segmentModes)?obj.segmentModes:
-                  Array.isArray(obj.recommendations)?obj.recommendations:
-                  Array.isArray(obj.segments)?obj.segments:[];
-   const modeAliases={walking:'walking',walk:'walking',foot:'walking',transit:'transit',public_transport:'transit',publictransport:'transit',driving:'driving',drive:'driving',car:'driving'};
-   for(const item of rawModes){
-    const fromValue=item.fromIndex??item.from??item.from_index;
-    const toValue=item.toIndex??item.to??item.to_index;
-    const mode=modeAliases[String(item.mode||item.recommendedMode||'').toLowerCase().replace(/[ -]/g,'_')];
-    if(!mode)continue;
-    const toOriginal=Number(toValue);
-    const toPlace=Number.isInteger(toOriginal)?places[toOriginal]:null;
-    if(!toPlace)continue;
-    const to=day.places.find(p=>p.id===toPlace.id);
-    let fromId=null;
-    if(String(fromValue).toLowerCase()==='anchor'||String(fromValue).toLowerCase()==='start')fromId='anchor';
-    else{
-     const fromOriginal=Number(fromValue);
-     const fromPlace=Number.isInteger(fromOriginal)?places[fromOriginal]:null;
-     if(fromPlace)fromId=day.places.find(p=>p.id===fromPlace.id)?.id||null;
-    }
-    if(fromId&&to)recommendations[`${fromId}__${to.id}`]=mode;
-   }
-   day.segmentRecommendations=recommendations;
-   renderDays();toast(Object.keys(recommendations).length?'סדר האתרים והמלצות התחבורה עודכנו': 'סדר האתרים עודכן, אך Gemini לא החזיר המלצות תחבורה תקינות.');
-  }
- }catch(err){toast(err.message||'לא ניתן לסדר את היום כרגע')}
- finally{const b=document.querySelector(`[data-organize-day="${di}"]`);if(b){b.disabled=false;b.textContent='✨ הצע סדר לפי אזורים'}}
+
+function normalizeTransportMode(value){
+ const raw=String(value||'').toLowerCase().trim().replace(/[ _-]+/g,'');
+ if(['walking','walk','foot','pedestrian','הליכה'].includes(raw))return 'walking';
+ if(['transit','publictransport','bus','train','תחבורהציבורית','אוטובוס','רכבת'].includes(raw))return 'transit';
+ if(['driving','drive','car','רכב','מכונית'].includes(raw))return 'driving';
+ return '';
 }
+
+function extractTransportModes(obj){
+ let values=obj?.modes??obj?.segmentModes??obj?.recommendations??obj?.segments??[];
+ if(!Array.isArray(values)&&values&&typeof values==='object'){
+  values=Object.values(values);
+ }
+ if(!Array.isArray(values))return [];
+
+ return values.map(item=>
+  normalizeTransportMode(
+   typeof item==='string'
+    ? item
+    : item?.mode??item?.recommendedMode??item?.transportMode??item?.recommendation
+  )
+ );
+}
+async function organizeDay(di){
+ readInputs();
+
+ const day=draftDays[di];
+ if(!day)return;
+
+ if(day.places.length<2){
+  toast('צריך לפחות שתי נקודות עניין כדי לסדר את היום');
+  return;
+ }
+
+ const anchor=(day.anchor||'').trim();
+
+ if(!anchor){
+  toast('הזן תחילה נקודת עוגן, למשל שם המלון');
+  return;
+ }
+
+ const places=day.places.map((p,i)=>({
+  index:i,
+  name:p.name||p.searchText||'ללא שם',
+  town:p.town||'',
+  address:p.address||''
+ }));
+
+ const button=document.querySelector(`[data-organize-day="${di}"]`);
+
+ if(button){
+  button.disabled=true;
+  button.textContent='Gemini מסדר…';
+ }
+
+ try{
+
+  // שלב ראשון: סידור האתרים בלבד
+  const orderRaw=await gemini(
+   `אתה מתכנן טיול.
+סדר את נקודות העניין בסדר ביקור הגיוני ביחס לנקודת העוגן "${anchor}".
+אין לך כלי מפות או נתוני זמן אמת.
+אל תמציא מרחקים או זמני נסיעה.
+
+החזר JSON בלבד במבנה:
+{"orderedIndices":[מספרי האינדקס המקוריים],"explanation":"הסבר קצר בעברית"}
+
+כל אינדקס חייב להופיע פעם אחת בלבד.
+נקודות:
+${JSON.stringify(places)}
+
+נקודת העוגן היא נקודת המוצא ואינה אחת מנקודות העניין.`
+  );
+
+  const orderObj=parseGeminiJson(orderRaw);
+  const order=orderObj.orderedIndices;
+
+  if(
+   !Array.isArray(order)||
+   order.length!==day.places.length||
+   new Set(order).size!==day.places.length||
+   order.some(n=>!Number.isInteger(n)||n<0||n>=day.places.length)
+  ){
+   throw new Error('Gemini החזיר סדר אתרים שאינו תקין. נסה שוב.');
+  }
+
+  const proposed=order.map(i=>day.places[i]);
+
+  // בניית המסלול לפי הסדר החדש
+  const routeStops=[
+   {name:anchor,town:'',address:''},
+   ...proposed.map(p=>({
+    name:p.name||p.searchText||'ללא שם',
+    town:p.town||'',
+    address:p.address||''
+   }))
+  ];
+
+  const expectedCount=routeStops.length-1;
+
+  const routeDescription=routeStops.map((p,i)=>
+   `${i===0?'נקודת מוצא':'תחנה '+i}: ${p.name}${p.town?', '+p.town:''}${p.address?', '+p.address:''}`
+  ).join('\n');
+
+  // שלב שני: בקשה נפרדת להמלצות תחבורה
+  const modePrompt=
+   `המלץ על אמצעי תחבורה אחד לכל מקטע במסלול הבא.
+יש בדיוק ${expectedCount} מקטעים.
+החזר JSON בלבד במבנה:
+{"modes":["walking","transit","driving"]}
+
+חובה להחזיר בדיוק ${expectedCount} מחרוזות.
+מותר להשתמש רק בערכים:
+walking, transit, driving.
+
+כל ערך מתייחס למקטע אחד לפי הסדר.
+אל תחזיר אובייקטים ואל תוסיף הסברים.
+זו המלצה כללית בלבד ללא נתוני מפה או זמן אמת.
+
+המסלול:
+${routeDescription}`;
+
+  let modes=[];
+  let modeError=null;
+
+  // שני ניסיונות לקבלת המלצות תקינות
+  for(let attempt=0;attempt<2;attempt++){
+
+   try{
+    const modeRaw=await gemini(
+     modePrompt+
+     (attempt===1
+      ? `\nחשוב: החזר בדיוק ${expectedCount} ערכים במערך modes.`
+      : '')
+    );
+
+    const modeObj=parseGeminiJson(modeRaw);
+    modes=extractTransportModes(modeObj);
+
+    if(
+     modes.length===expectedCount&&
+     modes.every(Boolean)
+    ){
+     break;
+    }
+
+    modeError=new Error('מספר המלצות התחבורה אינו תואם למספר המקטעים');
+
+   }catch(e){
+    modeError=e;
+   }
+  }
+
+  if(
+   modes.length!==expectedCount||
+   !modes.every(Boolean)
+  ){
+   throw new Error(
+    'Gemini הצליח לסדר את האתרים, אך לא החזיר המלצת תחבורה תקינה לכל המקטעים. נסה שוב.'
+   );
+  }
+
+  // התאמת ההמלצות למזהי המיקומים באפליקציה
+  const recommendations={};
+
+  recommendations[
+   `anchor__${proposed[0].id}`
+  ]=modes[0];
+
+  for(let i=1;i<proposed.length;i++){
+   recommendations[
+    `${proposed[i-1].id}__${proposed[i].id}`
+   ]=modes[i];
+  }
+
+  const preview=order.map((i,k)=>
+   `${k+1}. ${places[i].name}`
+  ).join('\n');
+
+  const modeNames={
+   walking:'הליכה',
+   transit:'תחבורה ציבורית',
+   driving:'רכב'
+  };
+
+  const modePreview=modes.map((m,i)=>
+   `${i+1}. ${modeNames[m]}`
+  ).join('\n');
+
+  // אישור המשתמש לפני שמירת הסדר
+  if(confirm(
+   `הצעת סדר ליום ${di+1}, ביחס ל"${anchor}":
+
+${preview}
+
+המלצות התחבורה של AI:
+${modePreview}
+
+ההמלצות מבוססות על ידע כללי ולא על מדידת מפה או מידע בזמן אמת.
+
+להחיל את הסדר וההמלצות?`
+  )){
+
+   day.places=proposed;
+   day.segmentRecommendations=recommendations;
+   day.segmentModes={};
+
+   renderDays();
+
+   toast('סדר האתרים והמלצות התחבורה עודכנו');
+  }
+
+ }catch(err){
+
+  toast(err.message||'לא ניתן לסדר את היום כרגע');
+
+ }finally{
+
+  const b=document.querySelector(`[data-organize-day="${di}"]`);
+
+  if(b){
+   b.disabled=false;
+   b.textContent='✨ הצע סדר לפי אזורים';
+  }
+ }
+}
+
 function renderAiAnswer(container, raw, di){
  let obj=null;try{obj=JSON.parse(raw)}catch{}
  if(!obj||typeof obj!=='object'||!Array.isArray(obj.candidates)){
