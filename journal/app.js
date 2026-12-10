@@ -210,39 +210,143 @@ async function decompressFromBase64Url(s){
  return new TextDecoder().decode(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
 async function shareTrip(t){
+ let htmlBlob=null;
+ let fileName='טיול.html';
+
  try{
-  const token=await compressToBase64Url(JSON.stringify({format:'travel-journal-trip-v2',trip:tripForTransfer(t)}));
-  if(!token){toast('הדפדפן אינו תומך ביצירת קישור שיתוף. אפשר לייצא לקובץ JSON.');return}
-  const url=new URL(location.href);url.hash='share='+token;
-  if(url.href.length>7000){toast('הטיול גדול מדי לקישור. השתמש בייצוא לקובץ.');return}
-  const safeName=esc(t.name||'טיול משותף');
+  // יצירת קישור שיתוף המכיל את נתוני הטיול הדחוסים בתוך כתובת האפליקציה.
+  const payload={
+   format:'travel-journal-trip-v2',
+   trip:tripForTransfer(t)
+  };
+
+  const token=await compressToBase64Url(JSON.stringify(payload));
+
+  if(!token){
+   toast('הדפדפן אינו תומך ביצירת קישור שיתוף. אפשר לייצא לקובץ JSON.');
+   return;
+  }
+
+  const shareUrl=new URL(location.href);
+  shareUrl.hash='share='+token;
+
+  if(shareUrl.href.length>7000){
+   toast('הטיול גדול מדי לקישור. השתמש בייצוא לקובץ.');
+   return;
+  }
+
+  const tripName=String(t.name||'טיול משותף');
+  const safeName=esc(tripName);
+  const safeUrl=esc(shareUrl.href);
+
   const htmlFile=`<!doctype html>
 <html lang="he" dir="rtl">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${safeName}</title>
 </head>
-<body style="font-family:system-ui;text-align:center;padding:32px;background:#f2f5fa;color:#1d2939">
+<body style="font-family:Arial,system-ui,sans-serif;text-align:center;padding:32px;background:#f2f5fa;color:#1d2939;line-height:1.6">
+
 <h2>קיבלת טיול: ${safeName}</h2>
-<p>לחץ על הקישור כדי לפתוח ולייבא את הטיול באפליקציית הטיולים.</p>
-<p><a href="${url.href}" style="display:inline-block;background:#1d5795;color:white;padding:13px 22px;border-radius:12px;text-decoration:none">פתח את הטיול</a></p>
-<p style="font-size:12px;color:#667085">הקובץ מכיל קישור לטיול בלבד. מפתח Gemini והגדרות אישיות אינם נכללים בו.</p>
-</body></html>`;
+
+<p>לחץ על הקישור כדי לפתוח את הטיול באפליקציית "הטיול שלי" ולייבא אותו ליומן שלך.</p>
+
+<p>
+<a href="${safeUrl}" style="display:inline-block;background:#1d5795;color:#fff;padding:13px 22px;border-radius:12px;text-decoration:none">
+פתח את הטיול
+</a>
+</p>
+
+<p style="font-size:12px;color:#667085">
+הקובץ מכיל קישור ונתוני טיול בלבד. מפתח Gemini והגדרות אישיות אינם נכללים בו.
+</p>
+
+</body>
+</html>`;
+
+  // BOM מסייע לתוכנות שמציגות קובצי HTML בעברית.
   const htmlUtf8='\uFEFF'+htmlFile;
-  const file=new File([htmlUtf8],`${(t.name||'טיול').replace(/[\\/:*?"<>|]/g,'_')}.html`,{type:'text/html;charset=utf-8'});
-  if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
-   await navigator.share({files:[file],title:`שיתוף טיול: ${t.name||'טיול'}`,text:'קובץ HTML לפתיחת הטיול'});
-   toast('חלון השיתוף נפתח');
-  }else{
-   const blob=new Blob([htmlUtf8],{type:'text/html;charset=utf-8'});
-   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
-   toast('קובץ HTML הורד. אפשר לצרף אותו להודעת WhatsApp.');
+
+  fileName=`${tripName.replace(/[\\/:*?"<>|]/g,'_').trim()||'טיול'}.html`;
+
+  htmlBlob=new Blob(
+   [htmlUtf8],
+   {type:'text/html;charset=utf-8'}
+  );
+
+  // תחילה ננסה לפתוח את חלון השיתוף המקורי.
+  let canShareFile=false;
+
+  try{
+   const testFile=new File(
+    [htmlBlob],
+    fileName,
+    {type:'text/html'}
+   );
+
+   canShareFile=!!(
+    navigator.share &&
+    navigator.canShare &&
+    navigator.canShare({files:[testFile]})
+   );
+
+  }catch{
+   canShareFile=false;
   }
+
+  if(canShareFile){
+
+   const file=new File(
+    [htmlBlob],
+    fileName,
+    {type:'text/html'}
+   );
+
+   try{
+    await navigator.share({
+     files:[file],
+     title:`שיתוף טיול: ${tripName}`,
+     text:'קובץ HTML לפתיחת הטיול'
+    });
+
+    toast('חלון השיתוף נפתח');
+    return;
+
+   }catch(err){
+
+    // ביטול מפורש של המשתמש אינו כשל ואין להתחיל הורדה בניגוד לרצונו.
+    if(err && err.name==='AbortError'){
+     return;
+    }
+
+    // אם השיתוף נכשל, ממשיכים לחלופת ההורדה.
+   }
+  }
+
+  // חלופה: הורדת קובץ HTML שאפשר לצרף ל-WhatsApp.
+  const objectUrl=URL.createObjectURL(htmlBlob);
+
+  const a=document.createElement('a');
+  a.href=objectUrl;
+  a.download=fileName;
+  a.style.display='none';
+
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+
+  setTimeout(()=>{
+   URL.revokeObjectURL(objectUrl);
+  },10000);
+
+  toast('קובץ HTML נוצר והורד. אפשר לצרף אותו להודעת WhatsApp.');
+
  }catch(err){
-  if(err&&err.name==='AbortError')return;
-  toast('לא ניתן לפתוח שיתוף קבצים. נסה לייצא או להוריד את קובץ ה-HTML.');
+
+  console.error('shareTrip error:',err);
+
+  toast('לא ניתן ליצור את קובץ ה-HTML. נסה שוב או השתמש בייצוא לקובץ.');
  }
 }
 function exportTrip(t){
