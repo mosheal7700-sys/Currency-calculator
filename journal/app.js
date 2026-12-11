@@ -176,21 +176,36 @@ function renderFullDayRoute(day, modes) {
  `;
 }
 function renderRoutePanel(day,di){
- const segments=routeSegments(day);const open=!day.routeCollapsed;
- const enabled=day.transportModes||{walking:true,driving:true,transit:true};const modes=[['walking','🚶 הליכה'],['driving','🚗 רכב'],['transit','🚌 תחבורה ציבורית']].filter(([mode])=>enabled[mode]!==false);
- const hasFullRoute=(day.places||[]).length>=1;
- return `<section class="route-panel ${open?'route-open':'route-closed'}">
-  <div class="route-panel-head"><strong>🗺️ מסלול ותחבורה</strong><button type="button" class="route-toggle" data-toggle-route="${di}" aria-expanded="${open}">${open?'− הסתר מסלול':'＋ הצג מסלול'}</button></div>
-  ${open?`<div class="route-panel-body">
-   <div class="transport-toggles"><strong>אמצעי תחבורה להצגה:</strong>${[['walking','הליכה'],['driving','רכב'],['transit','תחבורה ציבורית']].map(([mode,label])=>`<label><input type="checkbox" data-transport-mode="${mode}" data-transport-day="${di}" ${(enabled[mode]!==false)?'checked':''}> ${label}</label>`).join('')}</div>
-   ${hasFullRoute ? renderFullDayRoute(day, modes) : ''}
-      ${segments.length?segments.map((seg,i)=>{
-    const key=`${seg.fromId}__${seg.toId}`;const recommended=day.segmentRecommendations?.[key]||'';const selected=day.segmentModes?.[key]||'';
-    return `<div class="route-segment"><div class="route-segment-title"><strong>מקטע ${i+1}</strong>${recommended?`<span class="route-recommendation">★ המלצת AI: ${recommended==='walking'?'הליכה':recommended==='transit'?'תחבורה ציבורית':'רכב'}</span>`:`<span class="route-no-recommendation">לא התקבלה המלצת AI למקטע זה</span>`}</div><div class="route-segment-pair">${esc(seg.from)} <span>←</span> ${esc(seg.to)}</div><div class="route-mode-buttons">${modes.map(([mode,label])=>`<button type="button" class="route-mode ${selected===mode?'selected':''} ${recommended===mode?'recommended':''}" data-route-mode="${mode}" data-route-day="${di}" data-route-key="${esc(key)}" data-route-url="${esc(routeUrl(seg,mode))}" ${recommended===mode?'aria-label="'+esc(label)+' — המלצת AI"':''}>${label}${recommended===mode?'<span class="route-ai-mark">★ המלצת AI</span>':''}</button>`).join('')}</div></div>`;
-   }).join(''):`<p class="hint">הוסף לפחות שני אתרים, או הגדר נקודת עוגן ומקום ראשון, כדי להציג מקטעי ניווט.</p>`}
-   <p class="hint">קישורי המקטעים פותחים כל נסיעה בנפרד. המסלול היומי הכולל נפתח ב-Google Maps; זמני הנסיעה והמסלול מתעדכנים שם. המלצת AI היא הערכה כללית בלבד.</p>
-  </div>`:''}
- </section>`;
+ const enabled=day.transportModes||{
+  walking:true,
+  driving:true,
+  transit:true
+ };
+
+ return `
+  <section class="route-panel">
+   <div class="transport-toggles">
+    <strong>אמצעי תחבורה:</strong>
+
+    ${[
+     ['walking','🚶 הליכה'],
+     ['driving','🚗 רכב'],
+     ['transit','🚌 תחבורה ציבורית']
+    ].map(([mode,label])=>`
+     <label>
+      <input
+       type="checkbox"
+       data-transport-mode="${mode}"
+       data-transport-day="${di}"
+       ${enabled[mode]!==false?'checked':''}
+      >
+      ${label}
+     </label>
+    `).join('')}
+
+   </div>
+  </section>
+ `;
 }
 function renderDays(){
  $('days').innerHTML=draftDays.map((d,di)=>`<section class="day-card ${d.collapsed?'day-collapsed':''}" data-day="${di}">
