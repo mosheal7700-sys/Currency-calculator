@@ -429,9 +429,98 @@ async function shareTrip(t){
   toast('לא ניתן ליצור את קובץ ה-HTML. נסה שוב או השתמש בייצוא לקובץ.');
  }
 }
-function exportTrip(t){
- const blob=new Blob([JSON.stringify({format:'travel-journal-trip-v2',trip:tripForTransfer(t)},null,2)],{type:'application/json'});
- const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(t.name||'trip').replace(/[\\/:*?"<>|]/g,'_')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+async function exportTrip(t){
+ try{
+  const payload={
+   format:'travel-journal-trip-v2',
+   trip:tripForTransfer(t)
+  };
+  const token=await compressToBase64Url(JSON.stringify(payload));
+  if(!token){
+   toast('הדפדפן אינו תומך ביצירת קישור לטיול.');
+   return;
+  }
+
+  const shareUrl=new URL(location.href);
+  shareUrl.hash='share='+token;
+  if(shareUrl.href.length>7000){
+   toast('הטיול גדול מדי ליצירת קישור.');
+   return;
+  }
+
+  const tripName=String(t.name||'טיול ללא שם');
+  const safeName=esc(tripName);
+  const date=esc(dateText(t.start,t.end));
+
+  const daysHtml=(t.days||[]).map((day,index)=>{
+   const places=(day.places||[]).map((place,i)=>{
+    const title=esc(place.name||place.searchText||place.address||`מיקום ${i+1}`);
+    const address=place.address?`<div class="muted">${esc(place.address)}</div>`:'';
+    const town=place.town?`<div class="muted">${esc(place.town)}</div>`:'';
+    const notes=place.notes?`<p>${esc(place.notes)}</p>`:'';
+    return `<li><strong>${title}</strong>${town}${address}${notes}</li>`;
+   }).join('');
+
+   const start=day.anchor?`<p><strong>נקודת התחלה:</strong> ${esc(day.anchor)}</p>`:'';
+   const finish=day.endAnchor?`<p><strong>נקודת סיום:</strong> ${esc(day.endAnchor)}</p>`:'';
+
+   return `<section class="day">
+    <h2>יום ${index+1}${day.date?` – ${esc(day.date)}`:''}</h2>
+    ${start}
+    <ol>${places||'<li>לא הוגדרו מקומות</li>'}</ol>
+    ${finish}
+   </section>`;
+  }).join('');
+
+  const notes=t.notes?`<p class="trip-notes">${esc(t.notes)}</p>`:'';
+
+  const html=`<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${safeName}</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:Arial,system-ui,sans-serif;max-width:850px;margin:0 auto;padding:22px;background:#f2f5fa;color:#1d2939;line-height:1.65}
+header,.day{background:#fff;border:1px solid #dce5f0;border-radius:14px;padding:18px;margin:14px 0}
+h1,h2{color:#173b75}
+h1{margin-top:0}
+.muted{color:#667085;font-size:.92em}
+.share{display:inline-block;background:#1d5795;color:#fff;padding:11px 18px;border-radius:10px;text-decoration:none;font-weight:bold}
+li{margin:10px 0}
+p{white-space:pre-wrap}
+.trip-notes{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header>
+<h1>${safeName}</h1>
+<p><strong>תאריכים:</strong> ${date}</p>
+${notes}
+<p><a class="share" href="${esc(shareUrl.href)}">פתח / ייבא את הטיול באפליקציה</a></p>
+<p class="muted">הקישור מכיל את נתוני הטיול. פתחו אותו כדי לייבא עותק ליומן באפליקציה.</p>
+</header>
+${daysHtml||'<p>לא הוגדרו ימים בטיול.</p>'}
+</body>
+</html>`;
+
+  const blob=new Blob(['\uFEFF',html],{type:'text/html;charset=utf-8'});
+  const fileName=`${tripName.replace(/[\\/:*?"<>|]/g,'_').trim()||'טיול'}.html`;
+  const objectUrl=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=objectUrl;
+  a.download=fileName;
+  a.style.display='none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(objectUrl),10000);
+  toast('קובץ HTML נוצר. הוא כולל את פרטי הטיול וקישור לפתיחתו באפליקציה.');
+ }catch(err){
+  console.error('exportTrip error:',err);
+  toast('לא ניתן ליצור קובץ HTML. נסה שוב.');
+ }
 }
 function normalizeImportedTrip(t){
  if(Array.isArray(t.days))return {...t,id:uid(),days:t.days.map(d=>({...d,id:uid(),routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
