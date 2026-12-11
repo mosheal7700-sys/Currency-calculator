@@ -169,6 +169,26 @@ function renderFullDayRoute(day, modes) {
   </div>
  `;
 }
+  return `
+   <div class="full-route-group">
+    <div class="route-mode-buttons">
+     <a class="route-mode full-route-mode" target="_blank" rel="noopener" href="${esc(data.fullUrl)}">
+      ${label} – מסלול מלא
+     </a>
+    </div>
+    ${fallbackHtml}
+   </div>
+  `;
+ }).join('');
+
+ return `
+  <div class="full-day-route">
+   <strong>מסלול יומי כולל</strong>
+   <span>תחילה ננסה לפתוח את כל תחנות היום במסלול אחד. אם Google Maps לא יציג את כולן, אפשר להשתמש במסלול החלופי המחולק.</span>
+   ${blocks}
+  </div>
+ `;
+}
 function renderRoutePanel(day,di){
  const segments=routeSegments(day);const open=!day.routeCollapsed;
  const modes=[['walking','🚶 הליכה'],...(day.publicTransit!==false?[['transit','🚌 תחבורה ציבורית']]:[]),['driving','🚗 רכב']];
@@ -298,7 +318,7 @@ async function shareTrip(t){
   // יצירת קישור שיתוף המכיל את נתוני הטיול הדחוסים בתוך כתובת האפליקציה.
   const payload={
    format:'travel-journal-trip-v2',
-   trip:tripForTransfer(t)
+      trip:tripForTransfer(t)
   };
 
   const token=await compressToBase64Url(JSON.stringify(payload));
@@ -429,9 +449,40 @@ async function shareTrip(t){
   toast('לא ניתן ליצור את קובץ ה-HTML. נסה שוב או השתמש בייצוא לקובץ.');
  }
 }
-function exportTrip(t){
- const blob=new Blob([JSON.stringify({format:'travel-journal-trip-v2',trip:tripForTransfer(t)},null,2)],{type:'application/json'});
- const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(t.name||'trip').replace(/[\\/:*?"<>|]/g,'_')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+async function exportTrip(t){
+ try{
+  // קובץ היצוא הוא HTML עצמאי לקריאה, ובתוכו קישור שיתוף שמכיל את נתוני הטיול.
+  const payload={format:'travel-journal-trip-v2',trip:tripForTransfer(t)};
+  const token=await compressToBase64Url(JSON.stringify(payload));
+  if(!token){toast('הדפדפן אינו תומך ביצירת קישור לטיול.');return}
+  const shareUrl=new URL(location.href);
+  shareUrl.hash='share='+token;
+  if(shareUrl.href.length>7000){toast('הטיול גדול מדי ליצירת קישור.');return}
+
+  const tripName=String(t.name||'טיול ללא שם');
+  const safeName=esc(tripName);
+  const date=dateText(t.start,t.end);
+  const daysHtml=(t.days||[]).map((day,index)=>{
+   const places=(day.places||[]).map((place,i)=>{
+    const title=esc(place.name||place.searchText||place.address||`מיקום ${i+1}`);
+    const address=place.address?`<div class="muted">${esc(place.address)}</div>`:'';
+    const town=place.town?`<div class="muted">${esc(place.town)}</div>`:'';
+    const notes=place.notes?`<p>${esc(place.notes)}</p>`:'';
+    return `<li><strong>${title}</strong>${town}${address}${notes}</li>`;
+   }).join('');
+   return `<section class="day"><h2>יום ${index+1}${day.date?` – ${esc(day.date)}`:''}</h2>${day.anchor?`<p><strong>תחילת מסלול:</strong> ${esc(day.anchor)}</p>`:''}<ol>${places||'<li>לא הוגדרו מקומות</li>'}</ol>${day.endAnchor?`<p><strong>סיום מסלול:</strong> ${esc(day.endAnchor)}</p>`:''}</section>`;
+  }).join('');
+  const html=`<!doctype html>
+<html lang="he" dir="rtl"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeName}</title>
+<style>body{font-family:Arial,system-ui,sans-serif;max-width:850px;margin:0 auto;padding:22px;background:#f2f5fa;color:#1d2939;line-height:1.65}header,.day{background:#fff;border:1px solid #dce5f0;border-radius:14px;padding:18px;margin:14px 0}h1,h2{color:#173b75}h1{margin-top:0}.muted{color:#667085;font-size:.92em}.share{display:inline-block;background:#1d5795;color:#fff;padding:11px 18px;border-radius:10px;text-decoration:none;font-weight:bold}li{margin:10px 0}p{white-space:pre-wrap}</style></head>
+<body><header><h1>${safeName}</h1><p>תאריכים: ${esc(date)}</p>${t.notes?`<p>${esc(t.notes)}</p>`:''}<p><a class="share" href="${esc(shareUrl.href)}">פתח / ייבא את הטיול באפליקציה</a></p><p class="muted">הקישור מכיל את נתוני הטיול. כדי לשמור עותק ביומן במכשיר אחר, פתחו אותו ובחרו בייבוא.</p></header>${daysHtml||'<p>לא הוגדרו ימים בטיול.</p>'}</body></html>`;
+  const blob=new Blob(['\uFEFF',html],{type:'text/html;charset=utf-8'});
+  const fileName=`${tripName.replace(/[\\/:*?"<>|]/g,'_').trim()||'טיול'}.html`;
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download=fileName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+  toast('קובץ HTML נוצר. הוא כולל את פרטי הטיול וקישור לפתיחתו באפליקציה.');
+ }catch(err){console.error('exportTrip error:',err);toast('לא ניתן ליצור קובץ HTML. נסה שוב.');}
 }
 function normalizeImportedTrip(t){
  if(Array.isArray(t.days))return {...t,id:uid(),days:t.days.map(d=>({...d,id:uid(),routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
@@ -567,17 +618,7 @@ async function gemini(prompt){
   const msg=data?.error?.message||`HTTP ${response.status}`;
   if(response.status===400||response.status===403)throw new Error('Gemini דחה את הבקשה או את המפתח. בדוק שהמפתח תקין ושיש הרשאה לשימוש ב-Gemini API.');
   if(response.status===429)throw new Error('הגעת למגבלת הבקשות של Gemini. נסה שוב מאוחר יותר.');
-  throw new Error(`שגיאת Gemini: ${msg}`);
- }
- const text=(data.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('\n').trim();
- if(!text)throw new Error('Gemini לא החזיר תשובה. נסה לנסח מחדש.');
- return text;
-}
-function extractJson(text){
- const cleaned=text.replace(/```(?:json)?/gi,'').replace(/```/g,'').trim();
- const start=cleaned.indexOf('{'),end=cleaned.lastIndexOf('}');
- if(start<0||end<=start)throw new Error('תשובת הזיהוי לא הייתה במבנה צפוי. נסה שוב.');
- return JSON.parse(cleaned.slice(start,end+1));
+   return JSON.parse(cleaned.slice(start,end+1));
 }
 async function findPlace(di,pi){
  readInputs();const p=draftDays[di]?.places[pi];if(!p)return;
@@ -697,3 +738,4 @@ $('importFile').addEventListener('change',async e=>{
 render();handleShareHash();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('../service-worker.js').catch(()=>{});
 })();
+
