@@ -181,29 +181,35 @@ function renderRoutePanel(day,di){
   driving:true,
   transit:true
  };
+ const modes=[
+  ['walking','הליכה'],
+  ['driving','רכב'],
+  ['transit','תחבורה ציבורית']
+ ];
+ const links=day.routesVisible
+  ? modes
+    .filter(([mode])=>enabled[mode]!==false)
+    .map(([mode,label])=>{
+      const data=fullDayRouteData(day,mode);
+      return data.fullUrl
+       ? `<a class="route-mode full-route-mode" target="_blank" rel="noopener" href="${esc(data.fullUrl)}">${label}</a>`
+       : '';
+    }).join('')
+  : '';
 
  return `
   <section class="route-panel">
    <div class="transport-toggles">
-    <strong>אמצעי תחבורה:</strong>
-
-    ${[
-     ['walking','🚶 הליכה'],
-     ['driving','🚗 רכב'],
-     ['transit','🚌 תחבורה ציבורית']
-    ].map(([mode,label])=>`
+    <strong>אמצעי תחבורה</strong>
+    ${modes.map(([mode,label])=>`
      <label>
-      <input
-       type="checkbox"
-       data-transport-mode="${mode}"
-       data-transport-day="${di}"
-       ${enabled[mode]!==false?'checked':''}
-      >
+      <input type="checkbox" data-transport-mode="${mode}" data-transport-day="${di}" ${enabled[mode]!==false?'checked':''}>
       ${label}
      </label>
     `).join('')}
-
+    <button type="button" class="secondary small" data-show-routes="${di}">${day.routesVisible?'הסתר מסלולים':'הצג מסלולים'}</button>
    </div>
+   ${day.routesVisible?`<div class="route-mode-buttons">${links||'<span>אין מספיק נקודות ליצירת מסלול.</span>'}</div>`:''}
   </section>
  `;
 }
@@ -352,7 +358,7 @@ async function shareTrip(t){
   }
 
   const tripName=String(t.name||'טיול משותף');
-  const safeName=esc(tripName);
+    const safeName=esc(tripName);
   const safeUrl=esc(shareUrl.href);
 
   const htmlFile=`<!doctype html>
@@ -789,6 +795,15 @@ $('days').addEventListener('input',e=>{
  scheduleAutoSave();
 });
 $('days').addEventListener('click',e=>{
+ const showRoutes=e.target.closest('[data-show-routes]');
+ if(showRoutes){
+  const d=+showRoutes.dataset.showRoutes;
+  if(draftDays[d]){
+   draftDays[d].routesVisible=!draftDays[d].routesVisible;
+   renderDays();
+  }
+  return;
+ }
  const routeToggle=e.target.closest('[data-toggle-route]');if(routeToggle){readInputs();const d=+routeToggle.dataset.toggleRoute;if(draftDays[d]){draftDays[d].routeCollapsed=!draftDays[d].routeCollapsed;renderDays();scheduleAutoSave(0)}return}
  const routeMode=e.target.closest('[data-route-mode]');if(routeMode){const d=+routeMode.dataset.routeDay;if(draftDays[d]){draftDays[d].segmentModes=draftDays[d].segmentModes||{};draftDays[d].segmentModes[routeMode.dataset.routeKey]=routeMode.dataset.routeMode;window.open(routeMode.dataset.routeUrl,'_blank','noopener');renderDays();scheduleAutoSave(0)}return}
  const organize=e.target.closest('[data-organize-day]');if(organize){organizeDay(+organize.dataset.organizeDay);return}
