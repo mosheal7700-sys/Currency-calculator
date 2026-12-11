@@ -4,11 +4,14 @@ const STORAGE_KEY='travelJournalTripsV1';
 const GEMINI_KEY_STORAGE='travelJournalGeminiApiKey';
 const GEMINI_MODEL='gemini-3.5-flash-lite';
 const $=id=>document.getElementById(id);
+// מסך עריכת טיול נפרד חזותית + חיווי שמירה אוטומטית.
+const viewStyle=document.createElement('style');viewStyle.textContent='body.editing-trip #tripList,body.editing-trip .toolbar,body.editing-trip #sharedNotice{display:none!important}body.editing-trip #editor{display:block!important;margin-top:0}#saveStatus{font-size:.82rem;color:#667085;margin-inline-start:auto} .transport-toggles{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0 14px;padding:9px;background:#eef4fb;border-radius:10px}.transport-toggles label{display:inline-flex;align-items:center;gap:5px;margin:0;font-weight:500}.transport-toggles input{width:18px;height:18px;margin:0;accent-color:#1d5795}';document.head.appendChild(viewStyle);
+const saveStatus=document.createElement('span');saveStatus.id='saveStatus';saveStatus.textContent='השינויים נשמרים אוטומטית';$('editorTitle')?.parentElement?.appendChild(saveStatus);if($('saveTripBtn'))$('saveTripBtn').hidden=true;
 const uid=()=>`p${Date.now().toString(36)}${Math.random().toString(36).slice(2,7)}`;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
 const isFirstRun=localStorage.getItem(STORAGE_KEY)===null;
-let trips=loadTrips(),editingId=null,draftDays=[];
+let trips=loadTrips(),editingId=null,draftDays=[],autoSaveTimer=null,autoSaveBusy=false;
 function loadTrips(){
  try{
   if(isFirstRun){
@@ -25,9 +28,9 @@ function loadTrips(){
   const raw=JSON.parse(localStorage.getItem(STORAGE_KEY)||'[]');
   let changed=false;
   const normalized=raw.map(t=>{
-   if(Array.isArray(t.days)) return {...t,days:t.days.map(d=>({...d,id:d.id||uid(),date:d.date||'',collapsed:!!d.collapsed,routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
+   if(Array.isArray(t.days)) return {...t,days:t.days.map((d,index)=>({...d,id:d.id||uid(),date:d.date||'',collapsed:index===0?!!d.collapsed:true,routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
    changed=true;
-   return {...t,days:[{id:uid(),date:'',routeCollapsed:true,publicTransit:true,segmentModes:{},segmentRecommendations:{},places:(t.places||[]).map(normalizePlace)}]};
+   return {...t,days:[{id:uid(),date:'',routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},places:(t.places||[]).map(normalizePlace)}]};
   });
   if(changed)localStorage.setItem(STORAGE_KEY,JSON.stringify(normalized));
   return normalized;
@@ -45,13 +48,16 @@ function render(){
 }
 function openEditor(t=null){
  editingId=t?.id||null;
- draftDays=clone(t?.days||[]);
+ draftDays=clone(t?.days||[]);let foundOpen=false;draftDays.forEach(d=>{if(!d.collapsed&&!foundOpen)foundOpen=true;else d.collapsed=true});
  $('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
  $('tripName').value=t?.name||'';$('tripStart').value=t?.start||'';$('tripEnd').value=t?.end||'';$('tripNotes').value=t?.notes||'';
- $('tripDetailsFields').hidden=true;$('tripDetailsToggle').textContent='＋ פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','false');renderDays();$('editor').hidden=false;$('editor').scrollIntoView({behavior:'smooth',block:'start'});
+ $('tripDetailsFields').hidden=true;$('tripDetailsToggle').textContent='＋ פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','false');renderDays();$('editor').hidden=false;document.body.classList.add('editing-trip');$('editor').scrollIntoView({behavior:'smooth',block:'start'});
  if(!t){addDay(true)}
 }
-function closeEditor(){$('editor').hidden=true;editingId=null;draftDays=[]}
+function closeEditor(){
+ if(editingId||$('tripName').value.trim()||$('tripStart').value||$('tripEnd').value||$('tripNotes').value.trim()||draftDays.some(d=>d.date||d.anchor||d.endAnchor||(d.places||[]).some(p=>p.searchText||p.name||p.address||p.town||p.notes)))persistDraft(true);
+ $('editor').hidden=true;document.body.classList.remove('editing-trip');editingId=null;draftDays=[];render();
+}
 function mapsQuery(p){
  if(!p.detailsVisible)return (p.searchText||'').trim();
  return (p.address||[p.name,p.town].filter(Boolean).join(', ')||p.searchText||'').trim();
@@ -171,12 +177,12 @@ function renderFullDayRoute(day, modes) {
 }
 function renderRoutePanel(day,di){
  const segments=routeSegments(day);const open=!day.routeCollapsed;
- const modes=[['walking','🚶 הליכה'],...(day.publicTransit!==false?[['transit','🚌 תחבורה ציבורית']]:[]),['driving','🚗 רכב']];
+ const enabled=day.transportModes||{walking:true,driving:true,transit:true};const modes=[['walking','🚶 הליכה'],['driving','🚗 רכב'],['transit','🚌 תחבורה ציבורית']].filter(([mode])=>enabled[mode]!==false);
  const hasFullRoute=(day.places||[]).length>=1;
  return `<section class="route-panel ${open?'route-open':'route-closed'}">
   <div class="route-panel-head"><strong>🗺️ מסלול ותחבורה</strong><button type="button" class="route-toggle" data-toggle-route="${di}" aria-expanded="${open}">${open?'− הסתר מסלול':'＋ הצג מסלול'}</button></div>
   ${open?`<div class="route-panel-body">
-   <label class="transit-toggle"><input type="checkbox" data-public-transit="${di}" ${day.publicTransit!==false?'checked':''}> הצג גם תחבורה ציבורית</label>
+   <div class="transport-toggles"><strong>אמצעי תחבורה להצגה:</strong>${[['walking','הליכה'],['driving','רכב'],['transit','תחבורה ציבורית']].map(([mode,label])=>`<label><input type="checkbox" data-transport-mode="${mode}" data-transport-day="${di}" ${(enabled[mode]!==false)?'checked':''}> ${label}</label>`).join('')}</div>
    ${hasFullRoute ? renderFullDayRoute(day, modes) : ''}
       ${segments.length?segments.map((seg,i)=>{
     const key=`${seg.fromId}__${seg.toId}`;const recommended=day.segmentRecommendations?.[key]||'';const selected=day.segmentModes?.[key]||'';
@@ -202,7 +208,7 @@ function renderDays(){
      <div class="search-input-row"><input type="text" data-day-end-anchor="${di}" value="${esc(d.endAnchor||'')}" placeholder="למשל: המלון, מלון אחר או הבית"><button type="button" class="mic-button secondary" data-voice-day="end-${di}" aria-label="הכתבה לנקודת סיום" title="הכתבה קולית">🎙️</button></div>
     </label>
     <span class="voice-status" id="dayVoiceStatus${di}" aria-live="polite"></span>
-    <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
+        <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
    </div>
    ${renderRoutePanel(d,di)}
    <div class="day-places">${(d.places||[]).map((p,pi)=>renderPlace(p,di,pi)).join('')}</div>
@@ -258,25 +264,39 @@ function readInputs(){
  document.querySelectorAll('[data-day-end-anchor]').forEach(el=>{const d=Number(el.dataset.dayEndAnchor);if(draftDays[d])draftDays[d].endAnchor=el.value});
 }
 function addDay(autoOpen=false){
- readInputs();
- const day={id:uid(),date:'',anchor:'',endAnchor:'',collapsed:false,routeCollapsed:true,publicTransit:true,segmentModes:{},segmentRecommendations:{},places:[]};draftDays.push(day);
+ readInputs();draftDays.forEach(d=>d.collapsed=true);
+ const day={id:uid(),date:'',anchor:'',endAnchor:'',collapsed:false,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},places:[]};draftDays.push(day);
  if(autoOpen)day.places.push({...normalizePlace({}),expanded:true});
- renderDays();
+ renderDays();if(!autoOpen||editingId)scheduleAutoSave(0);
  const di=draftDays.length-1;
  document.querySelector(`[data-day="${di}"]`)?.scrollIntoView({behavior:'smooth',block:'center'});
 }
 function addPlace(di){
  readInputs();if(!draftDays[di])return;
  draftDays[di].places.push({...normalizePlace({}),expanded:true});
- renderDays();const pi=draftDays[di].places.length-1;
+ renderDays();scheduleAutoSave(0);const pi=draftDays[di].places.length-1;
  document.querySelector(`[data-place="${di}-${pi}"]`)?.scrollIntoView({behavior:'smooth',block:'center'});
 }
-function save(){
+function buildDraftTrip(){
  readInputs();
- const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
- if(editingId){const i=trips.findIndex(x=>x.id===editingId);if(i>=0)trips[i]=t;else trips.unshift(t)}else trips.unshift(t);
- persist();render();closeEditor();toast('הטיול נשמר במכשיר');
+ return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
 }
+function persistDraft(showStatus=false){
+ if(!$('editor')||$('editor').hidden)return;
+ const hasContent=$('tripName').value.trim()||$('tripStart').value||$('tripEnd').value||$('tripNotes').value.trim()||draftDays.some(d=>d.date||d.anchor||d.endAnchor||(d.places||[]).some(p=>p.searchText||p.name||p.address||p.town||p.notes));
+ if(!editingId&&!hasContent)return;
+ const status=$('saveStatus');if(status)status.textContent='שומר…';
+ const t=buildDraftTrip();
+ if(!editingId)editingId=t.id;
+ const i=trips.findIndex(x=>x.id===editingId);if(i>=0)trips[i]=t;else trips.unshift(t);
+ try{persist();if(status)status.textContent='נשמר';if(showStatus)toast('הטיול נשמר במכשיר');}catch(err){if(status)status.textContent='שגיאה בשמירה';toast('לא ניתן לשמור במכשיר – ייתכן שאחסון הדפדפן מלא')}
+}
+function scheduleAutoSave(delay=700){
+ if(autoSaveTimer)clearTimeout(autoSaveTimer);
+ const status=$('saveStatus');if(status)status.textContent='ממתין לשמירה…';
+ autoSaveTimer=setTimeout(()=>{autoSaveTimer=null;persistDraft(false)},delay);
+}
+function save(){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=null}persistDraft(true);render()}
 function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.days=(copy.days||[]).map(d=>({...d,places:(d.places||[]).map(p=>{delete p.expanded;return p})}));return copy}
 async function compressToBase64Url(text){
  if(!('CompressionStream'in window))return null;
@@ -399,8 +419,7 @@ async function shareTrip(t){
     if(err && err.name==='AbortError'){
      return;
     }
-
-    // אם השיתוף נכשל, ממשיכים לחלופת ההורדה.
+        // אם השיתוף נכשל, ממשיכים לחלופת ההורדה.
    }
   }
 
@@ -523,8 +542,8 @@ ${daysHtml||'<p>לא הוגדרו ימים בטיול.</p>'}
  }
 }
 function normalizeImportedTrip(t){
- if(Array.isArray(t.days))return {...t,id:uid(),days:t.days.map(d=>({...d,id:uid(),routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
- return {...t,id:uid(),days:[{id:uid(),date:'',routeCollapsed:true,publicTransit:true,segmentModes:{},segmentRecommendations:{},places:(t.places||[]).map(normalizePlace)}]};
+ if(Array.isArray(t.days))return {...t,id:uid(),days:t.days.map(d=>({...d,id:uid(),routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
+ return {...t,id:uid(),days:[{id:uid(),date:'',routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},places:(t.places||[]).map(normalizePlace)}]};
 }
 async function handleShareHash(){
  const match=location.hash.match(/^#share=(.+)$/);if(!match)return;
@@ -540,7 +559,7 @@ async function handleShareHash(){
 function movePlace(di,pi,delta){
  readInputs();const day=draftDays[di];if(!day)return;
  const next=pi+delta;if(next<0||next>=day.places.length)return;
- const [item]=day.places.splice(pi,1);day.places.splice(next,0,item);renderDays();
+ const [item]=day.places.splice(pi,1);day.places.splice(next,0,item);renderDays();scheduleAutoSave(0);
 }
 function movePlaceToDay(di,pi){
  readInputs();if(!draftDays[di]?.places[pi])return;
@@ -551,7 +570,7 @@ function movePlaceToDay(di,pi){
  const target=Number(answer)-1;
  if(!Number.isInteger(target)||target<0||target>=draftDays.length){toast('מספר היום אינו תקין');return}
  if(target===di){toast('נקודת העניין כבר נמצאת ביום הזה');return}
- const [place]=draftDays[di].places.splice(pi,1);draftDays[target].places.push(place);renderDays();toast(`נקודת העניין הועברה ליום ${target+1}`);
+ const [place]=draftDays[di].places.splice(pi,1);draftDays[target].places.push(place);renderDays();scheduleAutoSave(0);toast(`נקודת העניין הועברה ליום ${target+1}`);
 }
 function parseGeminiJson(raw){
  const cleaned=raw.replace(/```(?:json)?/gi,'').replace(/```/g,'').trim();
@@ -610,7 +629,7 @@ ${JSON.stringify(places)}`);
   let modes=[];
   for(let attempt=0;attempt<2;attempt++){
    try{const modeRaw=await gemini(modePrompt+(attempt===1?`\nהחזר בדיוק ${expectedCount} ערכים במערך modes.`:''));modes=extractTransportModes(parseGeminiJson(modeRaw));if(modes.length===expectedCount&&modes.every(Boolean))break;}catch{}
-  }
+     }
   if(modes.length!==expectedCount||!modes.every(Boolean))throw new Error('Gemini סידר את האתרים, אך לא החזיר המלצת תחבורה תקינה לכל המקטעים. נסה שוב.');
   const recommendations={};recommendations[`anchor__${proposed[0].id}`]=modes[0];
   for(let i=1;i<proposed.length;i++)recommendations[`${proposed[i-1].id}__${proposed[i].id}`]=modes[i];
@@ -619,7 +638,7 @@ ${JSON.stringify(places)}`);
   const modeNames={walking:'הליכה',transit:'תחבורה ציבורית',driving:'רכב'};
   const modePreview=modes.map((m,i)=>`${i+1}. ${modeNames[m]}`).join('\n');
   if(confirm(`הצעת מסלול ליום ${di+1}:\n\nתחילה: ${anchor}\n\n${preview}\n\nסיום: ${endAnchor}\n\nהמלצות תחבורה לכל המקטעים:\n${modePreview}\n\nההמלצות מבוססות על ידע כללי ולא על מדידת מפה או מידע בזמן אמת.\n\nלהחיל את הסדר וההמלצות?`)){
-   day.places=proposed;day.segmentRecommendations=recommendations;day.segmentModes={};renderDays();toast('סדר האתרים והמלצות התחבורה עודכנו');
+   day.places=proposed;day.segmentRecommendations=recommendations;day.segmentModes={};renderDays();scheduleAutoSave(0);toast('סדר האתרים והמלצות התחבורה עודכנו');
   }
  }catch(err){toast(err.message||'לא ניתן לסדר את היום כרגע')}
  finally{const b=document.querySelector(`[data-organize-day="${di}"]`);if(b){b.disabled=false;b.textContent='✨ הצע סדר לפי אזורים'}}
@@ -643,7 +662,7 @@ function addAiCandidate(button){
  }
  if(!Number.isInteger(target)||target<0||target>=draftDays.length){toast('מספר היום אינו תקין');return}
  const place=normalizePlace({name:c.name||'',town:c.town||'',address:c.address||'',notes:c.description||'',searchText:c.name||'',detailsVisible:true});
- draftDays[target].places.push(place);renderDays();toast(`"${c.name}" נוסף ליום ${target+1}`);
+ draftDays[target].places.push(place);renderDays();scheduleAutoSave(0);toast(`"${c.name}" נוסף ליום ${target+1}`);
 }
 
 function getGeminiKey(){return localStorage.getItem(GEMINI_KEY_STORAGE)||''}
@@ -665,7 +684,7 @@ async function gemini(prompt){
 function extractJson(text){
  const cleaned=text.replace(/```(?:json)?/gi,'').replace(/```/g,'').trim();
  const start=cleaned.indexOf('{'),end=cleaned.lastIndexOf('}');
- if(start<0||end<=start)throw new Error('תשובת הזיהוי לא הייתה במבנה צפוי. נסה שוב.');
+ if(start<0||end<=start)throw new Error('תשובת הזיהוי לא הייתה במבנה צפוי.');
  return JSON.parse(cleaned.slice(start,end+1));
 }
 async function findPlace(di,pi){
@@ -676,7 +695,7 @@ async function findPlace(di,pi){
   const raw=await gemini(`אתה מסייע בזיהוי מקומות לטיול. זהה את המקום הבא לפי שם החיפוש: "${query}". המשתמש דובר עברית ומחפש בעיקר מקומות בישראל אך ייתכן שגם בעולם. החזר אובייקט JSON בלבד, ללא Markdown, עם השדות: name (השם הרשמי/המוכר של המקום), town (עיר או יישוב), address (כתובת רחוב מלאה רק אם ידועה בביטחון, אחרת מחרוזת ריקה), summary (משפט קצר שמסביר מהו המקום), confidence ("high","medium" או "low"). אל תמציא כתובת, עיר או פרטים. אם יש כמה מקומות אפשריים או שאין זיהוי בטוח, ציין זאת ב-summary והשתמש ב-confidence נמוך. אין צורך בקואורדינטות.`);
   const obj=extractJson(raw);
   if(obj.name)p.name=String(obj.name);if(obj.town)p.town=String(obj.town);if(obj.address)p.address=String(obj.address);
-  p.searchText=query;p.detailsVisible=true;p.expanded=true;renderDays();
+  p.searchText=query;p.detailsVisible=true;p.expanded=true;renderDays();scheduleAutoSave(0);
   const st=$(`searchStatus${di}-${pi}`);if(st)st.textContent=`זוהה: ${obj.summary||'הפרטים מולאו. בדוק שהם מתאימים.'} · רמת ביטחון: ${obj.confidence||'לא צוינה'}`;
  }catch(err){status.textContent=err.message;toast(err.message)}
 }
@@ -688,7 +707,7 @@ async function askAboutPlace(di,pi){
  try{
   const raw=await gemini(`ענה בעברית ובאופן שימושי למטייל. המקום: ${p.name||'לא צוין'}, יישוב: ${p.town||'לא צוין'}, כתובת: ${p.address||'לא צוינה'}. שאלת המשתמש: ${question}. אם אינך בטוח בפרט עדכני כגון שעות פתיחה, מחיר או מצב פעילות, ציין שצריך לבדוק מול מקור רשמי. בנוסף, אם בתשובה מופיעים שמות של מקומות ממשיים שאפשר לבקר בהם (למשל מסעדות, מוזיאונים, אתרים ונקודות עניין), החזר אותם בנפרד כמועמדים להוספה לטיול. אל תכלול מושגים כלליים או מקומות שאינך בטוח שקיימים. החזר JSON בלבד: {"answer":"תשובה מלאה בעברית, ללא Markdown מורכב","candidates":[{"name":"שם המקום","town":"עיר","address":"כתובת רק אם ידועה בביטחון, אחרת ריק","description":"תיאור קצר"}]}. אם אין מועמדים החזר candidates ריק. אל תמציא כתובות.`);
   const obj=parseGeminiJson(raw);
-  p.aiAnswer=JSON.stringify(obj);renderAiAnswer(answer,p.aiAnswer,di);
+  p.aiAnswer=JSON.stringify(obj);renderAiAnswer(answer,p.aiAnswer,di);scheduleAutoSave(0);
  }catch(err){answer.textContent=err.message}
 }
 let activeRecognition=null;
@@ -738,7 +757,10 @@ function speakAnswer(button){
 $('newTripBtn').addEventListener('click',()=>openEditor());
 $('closeEditor').addEventListener('click',closeEditor);
 $('tripDetailsToggle').addEventListener('click',()=>{const fields=$('tripDetailsFields');fields.hidden=!fields.hidden;$('tripDetailsToggle').textContent=fields.hidden?'＋ פרטי הטיול':'− הסתר פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded',String(!fields.hidden));});
-$('saveTripBtn').addEventListener('click',save);
+// שמירה אוטומטית מחליפה את כפתור השמירה הידני.
+
+['tripName','tripStart','tripEnd','tripNotes'].forEach(id=>$(id).addEventListener('input',()=>scheduleAutoSave()));
+window.addEventListener('pagehide',()=>{if(!$('editor').hidden)persistDraft(false)});
 $('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays};shareTrip(t)});
 $('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays})});
 $('days').addEventListener('input',e=>{
@@ -748,10 +770,12 @@ $('days').addEventListener('input',e=>{
  if(el.dataset.dayAnchor!==undefined){const d=+el.dataset.dayAnchor;if(draftDays[d])draftDays[d].anchor=el.value}
  if(el.dataset.dayEndAnchor!==undefined){const d=+el.dataset.dayEndAnchor;if(draftDays[d])draftDays[d].endAnchor=el.value}
  if(el.dataset.publicTransit!==undefined){const d=+el.dataset.publicTransit;if(draftDays[d]){draftDays[d].publicTransit=el.checked;renderDays()}}
+ if(el.dataset.transportMode){const d=+el.dataset.transportDay;if(draftDays[d]){draftDays[d].transportModes=draftDays[d].transportModes||{walking:true,driving:true,transit:true};draftDays[d].transportModes[el.dataset.transportMode]=el.checked;renderDays();scheduleAutoSave(0)}return}
+ scheduleAutoSave();
 });
 $('days').addEventListener('click',e=>{
- const routeToggle=e.target.closest('[data-toggle-route]');if(routeToggle){readInputs();const d=+routeToggle.dataset.toggleRoute;if(draftDays[d]){draftDays[d].routeCollapsed=!draftDays[d].routeCollapsed;renderDays()}return}
- const routeMode=e.target.closest('[data-route-mode]');if(routeMode){const d=+routeMode.dataset.routeDay;if(draftDays[d]){draftDays[d].segmentModes=draftDays[d].segmentModes||{};draftDays[d].segmentModes[routeMode.dataset.routeKey]=routeMode.dataset.routeMode;window.open(routeMode.dataset.routeUrl,'_blank','noopener');renderDays()}return}
+ const routeToggle=e.target.closest('[data-toggle-route]');if(routeToggle){readInputs();const d=+routeToggle.dataset.toggleRoute;if(draftDays[d]){draftDays[d].routeCollapsed=!draftDays[d].routeCollapsed;renderDays();scheduleAutoSave(0)}return}
+ const routeMode=e.target.closest('[data-route-mode]');if(routeMode){const d=+routeMode.dataset.routeDay;if(draftDays[d]){draftDays[d].segmentModes=draftDays[d].segmentModes||{};draftDays[d].segmentModes[routeMode.dataset.routeKey]=routeMode.dataset.routeMode;window.open(routeMode.dataset.routeUrl,'_blank','noopener');renderDays();scheduleAutoSave(0)}return}
  const organize=e.target.closest('[data-organize-day]');if(organize){organizeDay(+organize.dataset.organizeDay);return}
  const up=e.target.closest('[data-move-up]');if(up){const [d,p]=up.dataset.moveUp.split('-').map(Number);movePlace(d,p,-1);return}
  const down=e.target.closest('[data-move-down]');if(down){const [d,p]=down.dataset.moveDown.split('-').map(Number);movePlace(d,p,1);return}
@@ -765,11 +789,11 @@ $('days').addEventListener('click',e=>{
  const ask=e.target.closest('[data-ask-place]');if(ask){const [d,p]=ask.dataset.askPlace.split('-').map(Number);askAboutPlace(d,p);return}
  const add=e.target.closest('[data-add-place]');if(add){addPlace(+add.dataset.addPlace);return}
  const addDayAfter=e.target.closest('[data-add-day-after]');if(addDayAfter){addDay(false);return}
- const toggleDay=e.target.closest('[data-toggle-day]');if(toggleDay){readInputs();const d=+toggleDay.dataset.toggleDay;if(draftDays[d]){draftDays[d].collapsed=!draftDays[d].collapsed;renderDays()}return}
- const rmDay=e.target.closest('[data-remove-day]');if(rmDay){readInputs();const d=+rmDay.dataset.removeDay;if(confirm(`להסיר את יום ${d+1} וכל המקומות שבו?`)){draftDays.splice(d,1);renderDays()}return}
- const rm=e.target.closest('[data-remove-place]');if(rm){readInputs();const [d,p]=rm.dataset.removePlace.split('-').map(Number);draftDays[d].places.splice(p,1);renderDays();return}
- const close=e.target.closest('[data-close-place]');if(close){readInputs();const [d,p]=close.dataset.closePlace.split('-').map(Number);draftDays[d].places[p].expanded=false;renderDays();return}
- const toggle=e.target.closest('[data-toggle-place]');if(toggle){readInputs();const [d,p]=toggle.dataset.togglePlace.split('-').map(Number);draftDays[d].places[p].expanded=!draftDays[d].places[p].expanded;renderDays();return}
+ const toggleDay=e.target.closest('[data-toggle-day]');if(toggleDay){readInputs();const d=+toggleDay.dataset.toggleDay;if(draftDays[d]){const willOpen=draftDays[d].collapsed;draftDays.forEach((day,i)=>day.collapsed=(i===d?!willOpen:true));renderDays();scheduleAutoSave(0)}return}
+ const rmDay=e.target.closest('[data-remove-day]');if(rmDay){readInputs();const d=+rmDay.dataset.removeDay;if(confirm(`להסיר את יום ${d+1} וכל המקומות שבו?`)){draftDays.splice(d,1);renderDays();scheduleAutoSave(0)}return}
+ const rm=e.target.closest('[data-remove-place]');if(rm){readInputs();const [d,p]=rm.dataset.removePlace.split('-').map(Number);draftDays[d].places.splice(p,1);renderDays();scheduleAutoSave(0);return}
+ const close=e.target.closest('[data-close-place]');if(close){readInputs();const [d,p]=close.dataset.closePlace.split('-').map(Number);draftDays[d].places[p].expanded=false;renderDays();scheduleAutoSave(0);return}
+ const toggle=e.target.closest('[data-toggle-place]');if(toggle){readInputs();const [d,p]=toggle.dataset.togglePlace.split('-').map(Number);draftDays[d].places[p].expanded=!draftDays[d].places[p].expanded;renderDays();scheduleAutoSave(0);return}
 });
 $('tripList').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
@@ -786,4 +810,3 @@ $('importFile').addEventListener('change',async e=>{
 render();handleShareHash();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('../service-worker.js').catch(()=>{});
 })();
-
