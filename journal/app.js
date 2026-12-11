@@ -74,19 +74,100 @@ function routeUrl(segment,mode){
  if(mode==='transit')params.set('dir_action','navigate');
  return `https://www.google.com/maps/dir/?${params.toString()}`;
 }
-function fullDayRouteUrl(day,mode){
- const places=day.places||[];
- if(!places.length)return '';
- const label=p=>(p.address||[p.name||p.searchText,p.town].filter(Boolean).join(', ')||p.searchText||'').trim();
- const hasStart=!!(day.anchor||'').trim(),hasEnd=!!(day.endAnchor||'').trim();
- const origin=hasStart?(day.anchor||'').trim():label(places[0]);
- const destination=hasEnd?(day.endAnchor||'').trim():label(places[places.length-1]);
- if(!origin||!destination)return '';
- const params=new URLSearchParams({api:'1',origin,destination,travelmode:mode});
- const waypointPlaces=places.slice(hasStart?0:1,hasEnd?places.length:places.length-1);
- const waypoints=waypointPlaces.map(label).filter(Boolean);
- if(waypoints.length)params.set('waypoints',waypoints.join('|'));
- return `https://www.google.com/maps/dir/?${params.toString()}`;
+function fullDayRouteData(day, mode) {
+ const places = day.places || [];
+ if (!places.length) return { fullUrl: '', fallback: [], waypointCount: 0 };
+
+ const label = p => (
+  p.address ||
+  [p.name || p.searchText, p.town].filter(Boolean).join(', ') ||
+  p.searchText ||
+  ''
+ ).trim();
+
+ const hasStart = !!(day.anchor || '').trim();
+ const hasEnd = !!(day.endAnchor || '').trim();
+ const origin = hasStart ? day.anchor.trim() : label(places[0]);
+ const destination = hasEnd ? day.endAnchor.trim() : label(places[places.length - 1]);
+ if (!origin || !destination) return { fullUrl: '', fallback: [], waypointCount: 0 };
+
+ // תחנות הביניים נשמרות לפי הסדר המקורי של היום.
+ const middlePlaces = places.slice(
+  hasStart ? 0 : 1,
+  hasEnd ? places.length : places.length - 1
+ );
+ const middle = middlePlaces.map(label).filter(Boolean);
+ const stops = [origin, ...middle, destination];
+
+ const makeUrl = (from, to, waypoints) => {
+  const params = new URLSearchParams({
+   api: '1',
+   origin: from,
+   destination: to,
+   travelmode: mode
+  });
+  if (waypoints.length) params.set('waypoints', waypoints.join('|'));
+  if (mode === 'transit') params.set('dir_action', 'navigate');
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+ };
+
+ // ניסיון ראשון: כל המסלול בקישור אחד.
+ const fullUrl = makeUrl(stops[0], stops[stops.length - 1], stops.slice(1, -1));
+
+ // חלופה: מקטעים רציפים עם עד 3 תחנות ביניים בכל קישור.
+ const fallback = [];
+ let from = 0;
+ while (from < stops.length - 1) {
+  const to = Math.min(from + 4, stops.length - 1);
+  fallback.push({
+   url: makeUrl(stops[from], stops[to], stops.slice(from + 1, to)),
+   from: stops[from],
+   to: stops[to]
+  });
+  from = to;
+ }
+
+ return { fullUrl, fallback, waypointCount: middle.length };
+}
+function renderFullDayRoute(day, modes) {
+ const blocks = modes.map(([mode, label]) => {
+  const data = fullDayRouteData(day, mode);
+  if (!data.fullUrl) return '';
+
+  const fallbackHtml = data.waypointCount > 3
+   ? `
+    <details class="full-route-fallback">
+     <summary>אם חסרות תחנות במסלול – הצג מסלול חלופי מחולק</summary>
+     <div class="route-mode-buttons">
+      ${data.fallback.map((part, i) => `
+       <a class="route-mode full-route-mode" target="_blank" rel="noopener" href="${esc(part.url)}">
+        חלק ${i + 1}: ${esc(part.from)} ← ${esc(part.to)}
+       </a>
+      `).join('')}
+     </div>
+    </details>
+   `
+   : '';
+
+  return `
+   <div class="full-route-group">
+    <div class="route-mode-buttons">
+     <a class="route-mode full-route-mode" target="_blank" rel="noopener" href="${esc(data.fullUrl)}">
+      ${label} – מסלול מלא
+     </a>
+    </div>
+    ${fallbackHtml}
+   </div>
+  `;
+ }).join('');
+
+ return `
+  <div class="full-day-route">
+   <strong>מסלול יומי כולל</strong>
+   <span>תחילה ננסה לפתוח את כל תחנות היום במסלול אחד. אם Google Maps לא יציג את כולן, אפשר להשתמש במסלול החלופי המחולק.</span>
+   ${blocks}
+  </div>
+ `;
 }
 function renderRoutePanel(day,di){
  const segments=routeSegments(day);const open=!day.routeCollapsed;
@@ -96,8 +177,8 @@ function renderRoutePanel(day,di){
   <div class="route-panel-head"><strong>🗺️ מסלול ותחבורה</strong><button type="button" class="route-toggle" data-toggle-route="${di}" aria-expanded="${open}">${open?'− הסתר מסלול':'＋ הצג מסלול'}</button></div>
   ${open?`<div class="route-panel-body">
    <label class="transit-toggle"><input type="checkbox" data-public-transit="${di}" ${day.publicTransit!==false?'checked':''}> הצג גם תחבורה ציבורית</label>
-   ${hasFullRoute?`<div class="full-day-route"><strong>מסלול יומי כולל</strong><span>פתיחת כל תחנות היום ב-Google Maps (אמצעי תחבורה אחד למסלול)</span><div class="route-mode-buttons">${modes.map(([mode,label])=>`<a class="route-mode full-route-mode" target="_blank" rel="noopener" href="${esc(fullDayRouteUrl(day,mode))}">${label}</a>`).join('')}</div></div>`:''}
-   ${segments.length?segments.map((seg,i)=>{
+   ${hasFullRoute ? renderFullDayRoute(day, modes) : ''}
+      ${segments.length?segments.map((seg,i)=>{
     const key=`${seg.fromId}__${seg.toId}`;const recommended=day.segmentRecommendations?.[key]||'';const selected=day.segmentModes?.[key]||'';
     return `<div class="route-segment"><div class="route-segment-title"><strong>מקטע ${i+1}</strong>${recommended?`<span class="route-recommendation">★ המלצת AI: ${recommended==='walking'?'הליכה':recommended==='transit'?'תחבורה ציבורית':'רכב'}</span>`:`<span class="route-no-recommendation">לא התקבלה המלצת AI למקטע זה</span>`}</div><div class="route-segment-pair">${esc(seg.from)} <span>←</span> ${esc(seg.to)}</div><div class="route-mode-buttons">${modes.map(([mode,label])=>`<button type="button" class="route-mode ${selected===mode?'selected':''} ${recommended===mode?'recommended':''}" data-route-mode="${mode}" data-route-day="${di}" data-route-key="${esc(key)}" data-route-url="${esc(routeUrl(seg,mode))}" ${recommended===mode?'aria-label="'+esc(label)+' — המלצת AI"':''}>${label}${recommended===mode?'<span class="route-ai-mark">★ המלצת AI</span>':''}</button>`).join('')}</div></div>`;
    }).join(''):`<p class="hint">הוסף לפחות שני אתרים, או הגדר נקודת עוגן ומקום ראשון, כדי להציג מקטעי ניווט.</p>`}
@@ -160,7 +241,7 @@ function renderPlace(p,di,pi){
     <div class="place-grid"><label>שם המקום<input data-place-field="name" data-day="${di}" data-place-index="${pi}" value="${esc(p.name)}" placeholder="שם המקום"></label><label>יישוב / עיר<input data-place-field="town" data-day="${di}" data-place-index="${pi}" value="${esc(p.town)}" placeholder="עיר או יישוב"></label></div>
     <label>כתובת<input data-place-field="address" data-day="${di}" data-place-index="${pi}" value="${esc(p.address)}" placeholder="כתובת, אם ידועה"></label>
     <label>הערות אישיות לטיול<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2">${esc(p.notes)}</textarea></label>
-    <div class="ai-question"><label>שאלה על המקום<div class="search-input-row"><input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב או אמור שאלה"><button type="button" class="mic-button secondary" data-voice-question="${di}-${pi}" aria-label="הכתבת שאלה" title="הכתבה קולית">🎙️</button></div></label><span class="voice-status" id="questionVoiceStatus${di}-${pi}" aria-live="polite"></span><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
+    <div class="ai-question"><label>שאלה על המקום<div class="search-input-row"><input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב או אמור שאלה"><button type="button" class="mic-button secondary" data-voice-question="${di}-${pi}" aria-label="הכתבת שאלה" title="הכתבת שאלה">🎙️</button></div></label><span class="voice-status" id="questionVoiceStatus${di}-${pi}" aria-live="polite"></span><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
     <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?esc(p.aiAnswer):''}</div>
    </div>`:''}
    <div class="place-editor-actions"><button type="button" class="remove" data-remove-place="${di}-${pi}">הסר מיקום</button><button type="button" class="primary small" data-close-place="${di}-${pi}">סגור</button></div>
@@ -277,8 +358,7 @@ async function shareTrip(t){
 
   // תחילה ננסה לפתוח את חלון השיתוף המקורי.
   let canShareFile=false;
-
-  try{
+    try{
    const testFile=new File(
     [htmlBlob],
     fileName,
@@ -457,7 +537,7 @@ ${JSON.stringify(places)}`);
 }
 function renderAiAnswer(container, raw, di){
  let obj=null;try{obj=JSON.parse(raw)}catch{}
- const answerText=(!obj||typeof obj!=='object')?String(raw):(obj.answer||String(raw));
+  const answerText=(!obj||typeof obj!=='object')?String(raw):(obj.answer||String(raw));
  const candidates=Array.isArray(obj?.candidates)?obj.candidates.slice(0,12):[];
  container.innerHTML=`<div class="ai-answer-text">${esc(answerText)}</div><button type="button" class="secondary small" data-speak-answer="${di}">🔊 הקרא תשובה</button>`+
   (candidates.length?`<div class="ai-candidates"><strong>מקומות שאפשר להוסיף לטיול</strong>${candidates.map((c,i)=>`<div class="ai-candidate"><strong>${esc(c.name||'מקום ללא שם')}</strong><p>${esc([c.town,c.description].filter(Boolean).join(' · '))}</p><button type="button" class="secondary small" data-add-ai-candidate="${i}" data-source-day="${di}">＋ הוסף כנקודת עניין</button></div>`).join('')}</div>`:'');
