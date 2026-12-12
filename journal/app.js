@@ -213,6 +213,60 @@ function renderRoutePanel(day,di){
   </section>
  `;
 }
+function stopLabel(p){return (mapsQuery(p)||p.name||'').trim()}
+function dayItems(day){
+ const places=day.places||[];const a=(day.anchor||'').trim(),e=(day.endAnchor||'').trim();
+ return [{id:'anchor',label:a,short:a},...places.map(p=>({id:p.id,label:stopLabel(p),short:p.name||p.searchText||p.address||''})),{id:'endAnchor',label:e,short:e}];
+}
+function segmentHtml(day,a,b){
+ const from=a.label,to=b.label;if(!from||!to)return '';
+ const enabled=day.transportModes||{walking:true,driving:true,transit:true};
+ const rec=(day.segmentRecommendations||{})[`${a.id}__${b.id}`];
+ const names={walking:'🚶 הליכה',transit:'🚌 תחבורה ציבורית',driving:'🚗 רכב'};
+ const shown=['walking','transit','driving'].filter(m=>enabled[m]!==false);
+ const buttons=shown.map(m=>`<a class="route-mode full-route-mode seg-mode ${rec===m?'recommended':''}" target="_blank" rel="noopener" href="${esc(routeUrl({from,to},m))}"><span>${names[m]}</span>${rec===m?'<span class="route-ai-mark">✨ המלצת AI</span>':''}</a>`).join('');
+ const note=rec&&enabled[rec]===false?`<div class="segment-note">המלצת AI: ${names[rec]} (אמצעי זה אינו מסומן)</div>`:'';
+ return `<div class="segment-title">מקטע: ${esc(a.short||a.label)} ← ${esc(b.short||b.label)}</div>${shown.length?`<div class="route-mode-buttons">${buttons}</div>`:'<div class="segment-note">סמן לפחות אמצעי תחבורה אחד כדי להציג מסלול</div>'}${note}`;
+}
+function refreshSegments(di){
+ const d=draftDays[di];if(!d)return;const items=dayItems(d);
+ for(let i=0;i<items.length-1;i++){const el=document.querySelector(`[data-seg="${di}-${i}"]`);if(el)el.innerHTML=segmentHtml(d,items[i],items[i+1])}
+}
+function anchorCard(kind,di,value){
+ const start=kind==='start';
+ return `<div class="anchor-card ${start?'anchor-start':'anchor-end'}"><label>${start?'🏁 נקודת עוגן – תחילת המסלול':'🏠 נקודת סיום – חזרה'}
+  <div class="search-input-row"><input type="text" ${start?`data-day-anchor="${di}"`:`data-day-end-anchor="${di}"`} value="${esc(value||'')}" placeholder="${start?'למשל: שם המלון או נקודת המוצא':'למשל: המלון, מלון אחר או הבית'}"><button type="button" class="mic-button secondary" data-voice-day="${kind}-${di}" aria-label="${start?'הכתבה לנקודת התחלה':'הכתבה לנקודת סיום'}" title="הכתבה קולית">🎙️</button></div>
+ </label><span class="voice-status" id="${start?'dayVoiceStatus':'dayVoiceStatusEnd'}${di}" aria-live="polite"></span></div>`;
+}
+function renderDayItinerary(d,di){
+ const places=d.places||[];const items=dayItems(d);
+ let html=anchorCard('start',di,d.anchor);
+ for(let i=0;i<=places.length;i++){
+  html+=`<div class="segment" data-seg="${di}-${i}">${segmentHtml(d,items[i],items[i+1])}</div>`;
+  if(i<places.length)html+=renderPlace(places[i],di,i);
+ }
+ return html+anchorCard('end',di,d.endAnchor);
+}
+async function recommendModes(di){
+ readInputs();const day=draftDays[di];if(!day)return;
+ const items=dayItems(day);const segs=[];
+ for(let i=0;i<items.length-1;i++)if(items[i].label&&items[i+1].label)segs.push({a:items[i],b:items[i+1]});
+ if(!segs.length){toast('הוסף נקודות ליום (ונקודות עוגן) כדי לקבל המלצות תחבורה');return}
+ const btn=document.querySelector(`[data-recommend-day="${di}"]`);if(btn){btn.disabled=true;btn.textContent='Gemini בודק…'}
+ try{
+  const list=segs.map((s,i)=>`${i+1}. מ-"${s.a.label}" אל "${s.b.label}"`).join('\n');
+  const prompt=`המלץ על אמצעי תחבורה מועדף אחד לכל מקטע ברשימה. יש בדיוק ${segs.length} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"]}. חובה להחזיר בדיוק ${segs.length} מחרוזות, ורק ערכים walking, transit, driving, לפי סדר המקטעים. ללא הסברים. זו המלצה כללית מתוך ידע כללי בלבד, ללא נתוני מפה או זמן אמת.\nהמקטעים:\n${list}`;
+  let modes=[];
+  for(let attempt=0;attempt<2;attempt++){
+   try{const raw=await gemini(prompt+(attempt?`\nהחזר בדיוק ${segs.length} ערכים במערך modes.`:''));modes=extractTransportModes(parseGeminiJson(raw));if(modes.length===segs.length&&modes.every(Boolean))break}catch(e){if(/מפתח Gemini|מגבלת/.test(e.message||''))throw e}
+  }
+  if(modes.length!==segs.length||!modes.every(Boolean))throw new Error('Gemini לא החזיר המלצה תקינה לכל המקטעים. נסה שוב.');
+  day.segmentRecommendations=day.segmentRecommendations||{};
+  segs.forEach((s,i)=>{day.segmentRecommendations[`${s.a.id}__${s.b.id}`]=modes[i]});
+  renderDays();scheduleAutoSave(0);toast('המלצות התחבורה עודכנו');
+ }catch(err){toast(err.message||'לא ניתן לקבל המלצות כרגע')}
+ finally{const b=document.querySelector(`[data-recommend-day="${di}"]`);if(b){b.disabled=false;b.textContent='🚦 המלץ על תחבורה לכל מקטע'}}
+}
 function renderDays(){
  $('days').innerHTML=draftDays.map((d,di)=>`<section class="day-card ${d.collapsed?'day-collapsed':''}" data-day="${di}">
   <div class="day-head">
@@ -221,18 +275,12 @@ function renderDays(){
   </div>
   <div class="day-body" ${d.collapsed?'hidden':''}>
    <label class="day-date">תאריך <input type="date" data-day-date="${di}" value="${esc(d.date||'')}"></label>
-   <div class="day-ai-organizer">
-    <label>נקודת עוגן – תחילת המסלול
-     <div class="search-input-row"><input type="text" data-day-anchor="${di}" value="${esc(d.anchor||'')}" placeholder="למשל: שם המלון או נקודת המוצא"><button type="button" class="mic-button secondary" data-voice-day="start-${di}" aria-label="הכתבה לנקודת התחלה" title="הכתבה קולית">🎙️</button></div>
-    </label>
-    <label>נקודת סיום – חזרה
-     <div class="search-input-row"><input type="text" data-day-end-anchor="${di}" value="${esc(d.endAnchor||'')}" placeholder="למשל: המלון, מלון אחר או הבית"><button type="button" class="mic-button secondary" data-voice-day="end-${di}" aria-label="הכתבה לנקודת סיום" title="הכתבה קולית">🎙️</button></div>
-    </label>
-    <span class="voice-status" id="dayVoiceStatus${di}" aria-live="polite"></span>
-        <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
-   </div>
    ${renderRoutePanel(d,di)}
-   <div class="day-places">${(d.places||[]).map((p,pi)=>renderPlace(p,di,pi)).join('')}</div>
+   <div class="day-places">${renderDayItinerary(d,di)}</div>
+   <div class="day-ai-organizer">
+    <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
+    <button type="button" class="secondary small" data-recommend-day="${di}">🚦 המלץ על תחבורה לכל מקטע</button>
+   </div>
    <div class="day-add-actions">
     <button type="button" class="secondary small add-place" data-add-place="${di}">＋ הוסף מיקום</button>
     <button type="button" class="secondary small add-day" data-add-day-after="${di}">＋ הוסף יום</button>
@@ -786,10 +834,10 @@ $('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editing
 $('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays})});
 $('days').addEventListener('input',e=>{
  const el=e.target;
- if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;const field=el.dataset.placeField;if(['searchText','name','town','address'].includes(field)){const card=el.closest('.place-editor');const links=card?.querySelector('.place-links');if(links)links.innerHTML=navLinks(draftDays[d].places[p]);const title=el.closest('.place')?.querySelector('.place-title');if(title&&(!draftDays[d].places[p].detailsVisible||field==='name'))title.textContent=draftDays[d].places[p].name||draftDays[d].places[p].searchText||`מיקום ${p+1} – טרם הוגדר`;}}}
+ if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;const field=el.dataset.placeField;if(['searchText','name','town','address'].includes(field)){const card=el.closest('.place-editor');const links=card?.querySelector('.place-links');if(links)links.innerHTML=navLinks(draftDays[d].places[p]);const title=el.closest('.place')?.querySelector('.place-title');if(title&&(!draftDays[d].places[p].detailsVisible||field==='name'))title.textContent=draftDays[d].places[p].name||draftDays[d].places[p].searchText||`מיקום ${p+1} – טרם הוגדר`;refreshSegments(d);}}}
  if(el.dataset.dayDate!==undefined){const d=+el.dataset.dayDate;if(draftDays[d])draftDays[d].date=el.value}
- if(el.dataset.dayAnchor!==undefined){const d=+el.dataset.dayAnchor;if(draftDays[d])draftDays[d].anchor=el.value}
- if(el.dataset.dayEndAnchor!==undefined){const d=+el.dataset.dayEndAnchor;if(draftDays[d])draftDays[d].endAnchor=el.value}
+ if(el.dataset.dayAnchor!==undefined){const d=+el.dataset.dayAnchor;if(draftDays[d]){draftDays[d].anchor=el.value;refreshSegments(d)}}
+ if(el.dataset.dayEndAnchor!==undefined){const d=+el.dataset.dayEndAnchor;if(draftDays[d]){draftDays[d].endAnchor=el.value;refreshSegments(d)}}
  if(el.dataset.publicTransit!==undefined){const d=+el.dataset.publicTransit;if(draftDays[d]){draftDays[d].publicTransit=el.checked;renderDays()}}
  if(el.dataset.transportMode){const d=+el.dataset.transportDay;if(draftDays[d]){draftDays[d].transportModes=draftDays[d].transportModes||{walking:true,driving:true,transit:true};draftDays[d].transportModes[el.dataset.transportMode]=el.checked;renderDays();scheduleAutoSave(0)}return}
  scheduleAutoSave();
@@ -806,13 +854,14 @@ $('days').addEventListener('click',e=>{
  }
  const routeToggle=e.target.closest('[data-toggle-route]');if(routeToggle){readInputs();const d=+routeToggle.dataset.toggleRoute;if(draftDays[d]){draftDays[d].routeCollapsed=!draftDays[d].routeCollapsed;renderDays();scheduleAutoSave(0)}return}
  const routeMode=e.target.closest('[data-route-mode]');if(routeMode){const d=+routeMode.dataset.routeDay;if(draftDays[d]){draftDays[d].segmentModes=draftDays[d].segmentModes||{};draftDays[d].segmentModes[routeMode.dataset.routeKey]=routeMode.dataset.routeMode;window.open(routeMode.dataset.routeUrl,'_blank','noopener');renderDays();scheduleAutoSave(0)}return}
+ const recommend=e.target.closest('[data-recommend-day]');if(recommend){recommendModes(+recommend.dataset.recommendDay);return}
  const organize=e.target.closest('[data-organize-day]');if(organize){organizeDay(+organize.dataset.organizeDay);return}
  const up=e.target.closest('[data-move-up]');if(up){const [d,p]=up.dataset.moveUp.split('-').map(Number);movePlace(d,p,-1);return}
  const down=e.target.closest('[data-move-down]');if(down){const [d,p]=down.dataset.moveDown.split('-').map(Number);movePlace(d,p,1);return}
  const move=e.target.closest('[data-move-day]');if(move){const [d,p]=move.dataset.moveDay.split('-').map(Number);movePlaceToDay(d,p);return}
  const candidate=e.target.closest('[data-add-ai-candidate]');if(candidate){addAiCandidate(candidate);return}
  const voice=e.target.closest('[data-voice]');if(voice){const [d,p]=voice.dataset.voice.split('-').map(Number);startVoiceInput(d,p,voice);return}
- const dayVoice=e.target.closest('[data-voice-day]');if(dayVoice){const [kind,index]=dayVoice.dataset.voiceDay.split('-');const d=Number(index);const selector=kind==='start'?`[data-day-anchor="${d}"]`:`[data-day-end-anchor="${d}"]`;startVoiceForField(document.querySelector(selector),dayVoice,$(`dayVoiceStatus${d}`));return}
+ const dayVoice=e.target.closest('[data-voice-day]');if(dayVoice){const [kind,index]=dayVoice.dataset.voiceDay.split('-');const d=Number(index);const selector=kind==='start'?`[data-day-anchor="${d}"]`:`[data-day-end-anchor="${d}"]`;startVoiceForField(document.querySelector(selector),dayVoice,$(kind==='start'?`dayVoiceStatus${d}`:`dayVoiceStatusEnd${d}`));return}
  const questionVoice=e.target.closest('[data-voice-question]');if(questionVoice){const [d,p]=questionVoice.dataset.voiceQuestion.split('-').map(Number);startVoiceForField($(`aiQuestion${d}-${p}`),questionVoice,$(`questionVoiceStatus${d}-${p}`));return}
  const speak=e.target.closest('[data-speak-answer]');if(speak){speakAnswer(speak);return}
  const find=e.target.closest('[data-find-place]');if(find){const [d,p]=find.dataset.findPlace.split('-').map(Number);findPlace(d,p);return}

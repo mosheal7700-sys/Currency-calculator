@@ -145,3 +145,18 @@
 .route-mode.recommended{background:#dff2e5!important;border:2px solid #16743d!important;outline:2px solid #b7e1c5;outline-offset:1px;color:#104d2b!important;box-shadow:0 0 0 2px #16743d22!important}
 .route-ai-mark{font-size:.72rem;background:#c8ead2;color:#104d2b;border:1px solid #16743d;padding:3px 7px}
 .route-no-recommendation{font-size:.78rem;color:#8a4b08;background:#fff4df;border:1px solid #edcf91;border-radius:16px;padding:4px 8px}
+
+/* Version 9.3: anchors inside the itinerary list + per-segment route buttons */
+.day-places{display:flex;flex-direction:column;gap:0}
+.anchor-card{background:#eef4fb;border:2px solid #9bb4d2;border-radius:13px;padding:10px 12px;margin:0}
+.anchor-card label{display:block;margin:0;font-size:.9rem;font-weight:700;color:#173b75}
+.anchor-card .search-input-row{margin-top:6px;font-weight:400}
+.anchor-end{background:#f1f7ee;border-color:#a9c9a0}
+.anchor-end label{color:#2b5a1f}
+.segment{margin:6px 12px;padding:8px 10px;background:#f7fafd;border-inline-start:3px solid #9bb4d2;border-radius:8px}
+.segment:empty{display:none}
+.segment-title{font-size:.8rem;color:#52657c;margin-bottom:7px;overflow-wrap:anywhere}
+.segment-note{font-size:.78rem;color:#8a4b08;margin-top:6px}
+.seg-mode{min-height:44px;font-size:.84rem;text-align:center}
+.day-places>.place{margin:0}
+@media(max-width:560px){.segment{margin:6px 4px}.seg-mode{font-size:.74rem}}
