@@ -11,7 +11,7 @@ const uid=()=>`p${Date.now().toString(36)}${Math.random().toString(36).slice(2,7
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
 const isFirstRun=localStorage.getItem(STORAGE_KEY)===null;
-let trips=loadTrips(),editingId=null,draftDays=[],autoSaveTimer=null,autoSaveBusy=false;
+let trips=loadTrips(),editingId=null,draftDays=[],autoSaveTimer=null,autoSaveBusy=false,openDayIdx=null;
 function loadTrips(){
  try{
   if(isFirstRun){
@@ -49,14 +49,14 @@ function render(){
 function openEditor(t=null){
  editingId=t?.id||null;
  draftDays=clone(t?.days||[]);let foundOpen=false;draftDays.forEach(d=>{if(!d.collapsed&&!foundOpen)foundOpen=true;else d.collapsed=true});
- $('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
+ openDayIdx=null;document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
  $('tripName').value=t?.name||'';$('tripStart').value=t?.start||'';$('tripEnd').value=t?.end||'';$('tripNotes').value=t?.notes||'';
  $('tripDetailsFields').hidden=true;$('tripDetailsToggle').textContent='＋ פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','false');renderDays();$('editor').hidden=false;document.body.classList.add('editing-trip');$('editor').scrollIntoView({behavior:'smooth',block:'start'});
  if(!t){addDay(true)}
 }
 function closeEditor(){
  if(editingId||$('tripName').value.trim()||$('tripStart').value||$('tripEnd').value||$('tripNotes').value.trim()||draftDays.some(d=>d.date||d.anchor||d.endAnchor||(d.places||[]).some(p=>p.searchText||p.name||p.address||p.town||p.notes)))persistDraft(true);
- $('editor').hidden=true;document.body.classList.remove('editing-trip');editingId=null;draftDays=[];render();
+ $('editor').hidden=true;document.body.classList.remove('editing-trip','editing-day');if(history.state&&history.state.jDay!==undefined)history.replaceState(null,'');openDayIdx=null;editingId=null;draftDays=[];render();
 }
 function mapsQuery(p){
  if(!p.detailsVisible)return (p.searchText||'').trim();
@@ -267,13 +267,23 @@ async function recommendModes(di){
  }catch(err){toast(err.message||'לא ניתן לקבל המלצות כרגע')}
  finally{const b=document.querySelector(`[data-recommend-day="${di}"]`);if(b){b.disabled=false;b.textContent='🚦 המלץ על תחבורה לכל מקטע'}}
 }
-function renderDays(){
- $('days').innerHTML=draftDays.map((d,di)=>`<section class="day-card ${d.collapsed?'day-collapsed':''}" data-day="${di}">
+function daySummaryHtml(d,di){
+ const places=d.places||[];
+ const names=places.map(p=>p.name||p.searchText||p.address).filter(Boolean);
+ const ends=[(d.anchor||'').trim(),(d.endAnchor||'').trim()];
+ const parts=[`📍 ${places.length} מקומות`];if(d.date)parts.unshift(`🗓 ${esc(d.date)}`);
+ return `<section class="day-card day-summary" data-day="${di}">
   <div class="day-head">
-   <div class="day-title-group"><strong class="day-title">יום ${di+1}</strong><button type="button" class="day-toggle" data-toggle-day="${di}" aria-expanded="${!d.collapsed}" aria-label="${d.collapsed?'פתח':'סגור'} את יום ${di+1}">${d.collapsed?'＋ פתח יום':'− סגור יום'}</button></div>
+   <div class="day-title-group"><strong class="day-title">יום ${di+1}</strong><button type="button" class="day-toggle" data-toggle-day="${di}" aria-label="פתח את יום ${di+1}">＋ פתח יום</button></div>
    <button type="button" class="remove-day" data-remove-day="${di}">הסר יום</button>
   </div>
-  <div class="day-body" ${d.collapsed?'hidden':''}>
+  <div class="day-summary-text"><div>${parts.join(' · ')}</div>${ends[0]||ends[1]?`<div>🏁 ${esc(ends[0]||'—')} ← 🏠 ${esc(ends[1]||'—')}</div>`:''}${names.length?`<div class="day-summary-names">${esc(names.join(' · '))}</div>`:''}</div>
+ </section>`;
+}
+function dayScreenHtml(d,di){
+ return `<section class="day-card day-screen" data-day="${di}">
+  <div class="day-head"><div class="day-title-group"><strong class="day-title">יום ${di+1}</strong></div></div>
+  <div class="day-body">
    <label class="day-date">תאריך <input type="date" data-day-date="${di}" value="${esc(d.date||'')}"></label>
    ${renderRoutePanel(d,di)}
    <div class="day-places">${renderDayItinerary(d,di)}</div>
@@ -281,16 +291,43 @@ function renderDays(){
     <button type="button" class="secondary small" data-organize-day="${di}">✨ הצע סדר לפי אזורים</button>
     <button type="button" class="secondary small" data-recommend-day="${di}">🚦 המלץ על תחבורה לכל מקטע</button>
    </div>
-   <div class="day-add-actions">
+   <div class="day-add-actions day-screen-actions">
     <button type="button" class="secondary small add-place" data-add-place="${di}">＋ הוסף מיקום</button>
     <button type="button" class="secondary small add-day" data-add-day-after="${di}">＋ הוסף יום</button>
+    <button type="button" class="primary small" data-back-days>← חזרה למסך הימים</button>
    </div>
   </div>
- </section>`).join('');
+ </section>`;
+}
+function renderDays(){
+ const inDay=openDayIdx!==null&&draftDays[openDayIdx];
+ if(openDayIdx!==null&&!inDay)openDayIdx=null;
+ document.body.classList.toggle('editing-day',!!inDay);
+ if(inDay){
+  $('editorTitle').textContent=`יום ${openDayIdx+1} – ${$('tripName').value.trim()||'טיול ללא שם'}`;
+  $('days').innerHTML=dayScreenHtml(draftDays[openDayIdx],openDayIdx);
+ }else{
+  $('editorTitle').textContent=editingId?'עריכת טיול':'טיול חדש';
+  $('days').innerHTML=draftDays.map(daySummaryHtml).join('')+`<div class="day-add-actions"><button type="button" class="secondary small add-day" data-add-day-after="-1">＋ הוסף יום</button></div>`;
+ }
  draftDays.forEach((d,di)=>(d.places||[]).forEach((p,pi)=>{
   if(p.aiAnswer){const box=$(`aiAnswer${di}-${pi}`);if(box){try{JSON.parse(p.aiAnswer);renderAiAnswer(box,p.aiAnswer,di)}catch{}}}
  }));
 }
+function showDay(di){
+ readInputs();openDayIdx=di;
+ if(!(history.state&&history.state.jDay!==undefined))history.pushState({jDay:di},'');else history.replaceState({jDay:di},'');
+ renderDays();window.scrollTo({top:0});
+}
+function showDaysList(){
+ readInputs();openDayIdx=null;renderDays();window.scrollTo({top:0});
+}
+function backToDays(){
+ if(history.state&&history.state.jDay!==undefined)history.back();else showDaysList();
+}
+window.addEventListener('popstate',()=>{
+ if(openDayIdx!==null&&!(history.state&&history.state.jDay!==undefined)&&!$('editor').hidden){scheduleAutoSave(0);showDaysList()}
+});
 function renderPlace(p,di,pi){
  const open=!!p.expanded;
  const title=p.name||p.searchText||p.address||`מיקום ${pi+1} – טרם הוגדר`;
@@ -333,16 +370,17 @@ function readInputs(){
  document.querySelectorAll('[data-day-end-anchor]').forEach(el=>{const d=Number(el.dataset.dayEndAnchor);if(draftDays[d])draftDays[d].endAnchor=el.value});
 }
 function addDay(autoOpen=false){
- readInputs();draftDays.forEach(d=>d.collapsed=true);
- const day={id:uid(),date:'',anchor:'',endAnchor:'',collapsed:false,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},places:[]};draftDays.push(day);
+ readInputs();
+ const day={id:uid(),date:'',anchor:'',endAnchor:'',collapsed:true,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},places:[]};draftDays.push(day);
  if(autoOpen)day.places.push({...normalizePlace({}),expanded:true});
- renderDays();if(!autoOpen||editingId)scheduleAutoSave(0);
  const di=draftDays.length-1;
- document.querySelector(`[data-day="${di}"]`)?.scrollIntoView({behavior:'smooth',block:'center'});
+ if(openDayIdx!==null){openDayIdx=di;history.replaceState({jDay:di},'')}
+ renderDays();if(!autoOpen||editingId)scheduleAutoSave(0);
+ if(openDayIdx!==null)window.scrollTo({top:0});else document.querySelector(`[data-day="${di}"]`)?.scrollIntoView({behavior:'smooth',block:'center'});
 }
 function addPlace(di){
  readInputs();if(!draftDays[di])return;
- draftDays[di].places.push({...normalizePlace({}),expanded:true});
+ draftDays.forEach(dd=>(dd.places||[]).forEach(pl=>{pl.expanded=false}));draftDays[di].places.push({...normalizePlace({}),expanded:true});
  renderDays();scheduleAutoSave(0);const pi=draftDays[di].places.length-1;
  document.querySelector(`[data-place="${di}-${pi}"]`)?.scrollIntoView({behavior:'smooth',block:'center'});
 }
@@ -868,11 +906,12 @@ $('days').addEventListener('click',e=>{
  const ask=e.target.closest('[data-ask-place]');if(ask){const [d,p]=ask.dataset.askPlace.split('-').map(Number);askAboutPlace(d,p);return}
  const add=e.target.closest('[data-add-place]');if(add){addPlace(+add.dataset.addPlace);return}
  const addDayAfter=e.target.closest('[data-add-day-after]');if(addDayAfter){addDay(false);return}
- const toggleDay=e.target.closest('[data-toggle-day]');if(toggleDay){readInputs();const d=+toggleDay.dataset.toggleDay;if(draftDays[d]){const willOpen=draftDays[d].collapsed;draftDays.forEach((day,i)=>day.collapsed=(i===d?!willOpen:true));renderDays();scheduleAutoSave(0)}return}
+ const backDays=e.target.closest('[data-back-days]');if(backDays){backToDays();return}
+ const toggleDay=e.target.closest('[data-toggle-day]');if(toggleDay){showDay(+toggleDay.dataset.toggleDay);return}
  const rmDay=e.target.closest('[data-remove-day]');if(rmDay){readInputs();const d=+rmDay.dataset.removeDay;if(confirm(`להסיר את יום ${d+1} וכל המקומות שבו?`)){draftDays.splice(d,1);renderDays();scheduleAutoSave(0)}return}
  const rm=e.target.closest('[data-remove-place]');if(rm){readInputs();const [d,p]=rm.dataset.removePlace.split('-').map(Number);draftDays[d].places.splice(p,1);renderDays();scheduleAutoSave(0);return}
  const close=e.target.closest('[data-close-place]');if(close){readInputs();const [d,p]=close.dataset.closePlace.split('-').map(Number);draftDays[d].places[p].expanded=false;renderDays();scheduleAutoSave(0);return}
- const toggle=e.target.closest('[data-toggle-place]');if(toggle){readInputs();const [d,p]=toggle.dataset.togglePlace.split('-').map(Number);draftDays[d].places[p].expanded=!draftDays[d].places[p].expanded;renderDays();scheduleAutoSave(0);return}
+ const toggle=e.target.closest('[data-toggle-place]');if(toggle){readInputs();const [d,p]=toggle.dataset.togglePlace.split('-').map(Number);const willOpen=!draftDays[d].places[p].expanded;draftDays.forEach(dd=>(dd.places||[]).forEach(pl=>{pl.expanded=false}));draftDays[d].places[p].expanded=willOpen;renderDays();scheduleAutoSave(0);return}
 });
 $('tripList').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;

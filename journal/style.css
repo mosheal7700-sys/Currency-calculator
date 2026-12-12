@@ -160,3 +160,18 @@
 .seg-mode{min-height:44px;font-size:.84rem;text-align:center}
 .day-places>.place{margin:0}
 @media(max-width:560px){.segment{margin:6px 4px}.seg-mode{font-size:.74rem}}
+
+/* Version 9.4: tinted place cards, one open place at a time */
+.place{background:#fff6dc;border-color:#e6cd8f}
+.place.expanded{background:#fffaea;border-color:#d9a93f;box-shadow:0 2px 8px #d9a93f33}
+.place-editor{border-top-color:#ecd9a6}
+.place-order-actions button,.place-order-actions .move-place{background:#fdebb8;color:#6b4a06}
+
+/* Version 9.5: days list screen + separate screen per day */
+body.editing-day #editor>label,body.editing-day #editor .trip-details-toggle-row,body.editing-day #tripDetailsFields,body.editing-day #editor .section-head,body.editing-day #editor .actions,body.editing-day #editor .hint{display:none!important}
+.day-summary-text{margin-top:8px;font-size:.9rem;color:#344054;line-height:1.6}
+.day-summary-text>div{overflow-wrap:anywhere}
+.day-summary-names{color:#667085;font-size:.84rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.day-screen-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.day-screen-actions .primary{grid-column:1/-1}
+#days>.day-add-actions{margin-top:10px}
