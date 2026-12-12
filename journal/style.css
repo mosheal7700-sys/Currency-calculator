@@ -214,3 +214,7 @@ body.editing-day #editor>label,body.editing-day #editor .trip-details-toggle-row
 
 /* Version 10.4: keep hidden native file inputs hidden (the global input{display:block} rule overrode [hidden]) */
 input[hidden],input[type=file][hidden]{display:none!important}
+
+/* Version 10.5: place website + Google search buttons */
+.site-btn{filter:grayscale(1);opacity:.7}
+.site-btn.has{filter:none;opacity:1;background:#d8f3dc;border:2px solid #2e8b57;color:#14532d}
