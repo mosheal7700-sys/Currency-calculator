@@ -8,7 +8,7 @@
 <title>יומן טיולים</title><link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.0</p></div></header>
+<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.1</p></div></header>
 <main class="wrap">
 <section class="toolbar"><button id="newTripBtn" class="primary">＋ טיול חדש</button><button id="importBtn" class="secondary">ייבוא טיול / שחזור גיבוי</button><button id="backupBtn" class="secondary">גיבוי כל הטיולים</button><input id="attFile" type="file" accept="image/*,application/pdf" multiple hidden><input id="importFile" type="file" accept="application/json,.json,text/html,.html,.htm" hidden></section>
 <div id="sharedNotice" class="notice" hidden></div>
@@ -32,6 +32,7 @@
 </div>
 <label>העדפות (אופציונלי)<textarea id="aiPrefs" rows="2" placeholder="לדוגמה: אוכל מקומי, טבע ונופים, קצב רגוע, טיול עם ילדים, לינה בפלרמו"></textarea></label>
 <label class="ai-check"><input id="aiReturn" type="checkbox" checked><span>סיום כל יום בנקודת הלינה (נקודת סיום = נקודת התחלה)</span></label>
+<label class="ai-check"><input id="aiEnrich" type="checkbox" checked><span>אחרי היצירה, השלם אוטומטית כתובות ואתרים לכל יעד (קריאה נוספת לכל יום)</span></label>
 <label id="aiModeRow" hidden>ימים קיימים בטיול
 <select id="aiMode"><option value="append">הוסף את הימים החדשים בסוף</option><option value="replace">החלף את הימים הקיימים</option></select></label>
 <div class="ai-build-actions"><button id="aiBuildGo" type="button" class="primary">✨ צור טיול</button><span id="aiBuildStatus" class="search-status" aria-live="polite"></span></div>

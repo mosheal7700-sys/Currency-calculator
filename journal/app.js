@@ -899,14 +899,47 @@ async function buildTripWithAI(){
  else{ // מסירים ימים ריקים לגמרי כדי שלא יישארו "חורים"
   while(draftDays.length&&!dayHasContent(draftDays[draftDays.length-1])&&!(draftDays[draftDays.length-1].date))draftDays.pop();
  }
- result.forEach(c=>draftDays.push({id:uid(),date:'',anchor:c.anchor,endAnchor:c.endAnchor,collapsed:true,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},attachments:[],places:c.places}));
+ const newDays=result.map(c=>({id:uid(),date:'',anchor:c.anchor,endAnchor:c.endAnchor,collapsed:true,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},attachments:[],places:c.places}));
+ newDays.forEach(d=>draftDays.push(d));
  if(!$('tripName').value.trim())$('tripName').value=dest;
  openDayIdx=null;applyDates();renderDays();scheduleAutoSave(0);
  const placesCount=result.reduce((n,d)=>n+d.places.length,0);
  status.textContent=failed?`נוצרו ${result.length} מתוך ${total} ימים (${placesCount} יעדים) – ${failed.message}`:`נוצרו ${result.length} ימים ו-${placesCount} יעדים. בדוק את ההצעה ועדכן לפי הצורך.`;
  toast(failed?'נוצר רק חלק מהטיול – ראה הודעה בפאנל':'הטיול נבנה. בדוק את ההצעה');
+ let enrichNote='';const baseMsg=status.textContent;
+ if($('aiEnrich').checked){
+  go.disabled=true;
+  const r=await enrichDays(newDays,dest,status);
+  go.disabled=false;
+  enrichNote=r.error?` · השלמת כתובות ואתרים הופסקה (${r.error}). אפשר להשלים ידנית עם „זהה מקום עם Gemini”.`:` · הושלמו כתובות ואתרים ל-${r.filled} יעדים.`;
+  status.textContent=baseMsg+enrichNote;
+  if(r.error)toast('השלמת הכתובות הופסקה: '+r.error);
+ }
  toggleAiBuilder(false);
  document.querySelector('.day-summary')?.scrollIntoView({behavior:'smooth',block:'start'});
+}
+// משלים כתובת ואתר ליעדים של כל יום בקריאה אחת ליום (פחות בקשות מזיהוי יעד-יעד).
+async function enrichDays(days,dest,status){
+ let filled=0;
+ for(let i=0;i<days.length;i++){
+  const day=days[i];const list=day.places;if(!list.length)continue;
+  status.textContent=`משלים כתובות ואתרים: יום ${i+1} מתוך ${days.length}…`;
+  const prompt=`בטיול ל"${dest}" ביום מסוים מתוכננים היעדים הבאים:\n${list.map((x,k)=>`${k+1}. ${x.name}${x.town?` (${x.town})`:''}`).join('\n')}\nלכל יעד, בסדר הנתון, החזר: address (כתובת רחוב מלאה, רק אם אתה בטוח בה; אחרת מחרוזת ריקה) ו-website (כתובת האתר הרשמי, מתחילה ב-https://, רק אם אתה בטוח בה; אחרת מחרוזת ריקה). אל תמציא כתובות או קישורים.\nהחזר JSON בלבד, ללא Markdown: {"places":[{"address":"","website":""}]} עם בדיוק ${list.length} פריטים.`;
+  try{
+   const obj=extractJson(await gemini(prompt,{search:true,maxTokens:2048,temperature:0.1}));
+   const out=Array.isArray(obj.places)?obj.places:[];
+   if(out.length===list.length)list.forEach((x,k)=>{
+    const a=String(out[k]?.address||'').trim(),w=safeHttp(out[k]?.website);
+    if(a&&!x.address){x.address=a;filled++}
+    if(w&&!x.website)x.website=w;
+   });
+  }catch(err){
+   const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx){renderDays()}scheduleAutoSave(0);
+   return {filled,error:String(err.message||'שגיאה').slice(0,80)};
+  }
+  const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx)renderDays();scheduleAutoSave(0);
+ }
+ return {filled,error:''};
 }
 $('aiBuildToggle').addEventListener('click',()=>toggleAiBuilder());
 $('aiBuildGo').addEventListener('click',buildTripWithAI);
