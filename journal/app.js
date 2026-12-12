@@ -297,7 +297,7 @@ function daySummaryHtml(d,di){
    <div class="day-title-group"><strong class="day-title">יום ${di+1}</strong><button type="button" class="day-toggle" data-toggle-day="${di}" aria-label="פתח את יום ${di+1}">＋ פתח יום</button></div>
    <button type="button" class="remove-day" data-remove-day="${di}">הסר יום</button>
   </div>
-  <div class="day-summary-actions"><button type="button" class="secondary small" data-dup-day="${di}">שכפל יום</button><button type="button" class="secondary small" data-copy-day="${di}">העתק מקומות ליום…</button></div>
+  <div class="day-summary-actions"><span class="day-order-actions"><button type="button" class="secondary small" data-day-up="${di}" aria-label="הזז יום למעלה" title="הזז יום למעלה" ${di===0?'disabled':''}>↑</button><button type="button" class="secondary small" data-day-down="${di}" aria-label="הזז יום למטה" title="הזז יום למטה" ${di===draftDays.length-1?'disabled':''}>↓</button></span><button type="button" class="secondary small" data-dup-day="${di}">שכפל יום</button><button type="button" class="secondary small" data-copy-day="${di}">העתק מקומות ליום…</button></div>
   <div class="day-summary-text"><div>${parts.join(' · ')}</div>${ends[0]||ends[1]?`<div>🏁 ${esc(ends[0]||'—')} ← 🏠 ${esc(ends[1]||'—')}</div>`:''}${names.length?`<div class="day-summary-names">${esc(names.join(' · '))}</div>`:''}</div>
  </section>`;
 }
@@ -335,6 +335,13 @@ function renderDays(){
   if(p.aiAnswer){const box=$(`aiAnswer${di}-${pi}`);if(box){try{JSON.parse(p.aiAnswer);renderAiAnswer(box,p.aiAnswer,di)}catch{}}}
  }));
  hydrateAttachments();
+}
+function moveDay(di,delta){
+ readInputs();const to=di+delta;if(to<0||to>=draftDays.length)return;
+ const [day]=draftDays.splice(di,1);draftDays.splice(to,0,day);
+ renderDays();scheduleAutoSave(0);
+ document.querySelector(`[data-day="${to}"]`)?.scrollIntoView({block:'center'});
+ toast(`היום הועבר למקום ${to+1}`);
 }
 function showDay(di){
  readInputs();openDayIdx=di;
@@ -876,6 +883,8 @@ $('days').addEventListener('click',e=>{
  const attPick=e.target.closest('[data-att-pick]');if(attPick){const [d,p]=attPick.dataset.attPick.split('-').map(Number);attTarget={d,p};$('attFile').click();return}
  const attPdf=e.target.closest('[data-att-pdf]');if(attPdf){if(attPdf.dataset.url)window.open(attPdf.dataset.url,'_blank');else toast('הקובץ אינו קיים במכשיר הזה');return}
  const attImg=e.target.closest('img[data-att-file]');if(attImg){if(attImg.src&&!attImg.classList.contains('att-missing'))showLightbox(attImg.src);else toast('התמונה אינה קיימת במכשיר הזה');return}
+ const dayUp=e.target.closest('[data-day-up]');if(dayUp){moveDay(+dayUp.dataset.dayUp,-1);return}
+ const dayDown=e.target.closest('[data-day-down]');if(dayDown){moveDay(+dayDown.dataset.dayDown,1);return}
  const dupDay=e.target.closest('[data-dup-day]');if(dupDay){duplicateDay(+dupDay.dataset.dupDay);return}
  const copyDay=e.target.closest('[data-copy-day]');if(copyDay){copyDayPlaces(+copyDay.dataset.copyDay);return}
  const showRoutes=e.target.closest('[data-show-routes]');

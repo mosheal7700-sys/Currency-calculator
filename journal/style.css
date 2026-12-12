@@ -197,3 +197,6 @@ body.editing-day #editor>label,body.editing-day #editor .trip-details-toggle-row
 .lightbox button{position:absolute;top:12px;inset-inline-start:12px;background:#fff;color:#111;border:0;border-radius:50%;width:40px;height:40px;font-size:1.1rem}
 .day-summary-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .toolbar{flex-wrap:wrap}
+
+.day-order-actions{display:inline-flex;gap:6px}
+.day-order-actions button{min-width:40px}
