@@ -942,7 +942,7 @@ async function readTripFromFile(file){
 $('importFile').addEventListener('change',async e=>{
  const file=e.target.files[0];if(!file)return;
  try{const trip=await readTripFromFile(file);trips.unshift(normalizeImportedTrip(trip));persist();render();toast('הטיול יובא בהצלחה')}
- catch(err){toast(err.userMessage||'הקובץ אינו קובץ טיול תקין (נתמכים קובצי JSON וקובצי HTML שיוצאו מהיומן)')}
+ catch(err){toast(err.userMessage||`הקובץ אינו קובץ טיול תקין (${err.name||'שגיאה'}: ${String(err.message||'').slice(0,60)})`)}
  e.target.value='';
 });
 render();handleShareHash();

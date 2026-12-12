@@ -1,11 +1,11 @@
-const CACHE_NAME = 'travel-pwa-v31';
+const CACHE_NAME = 'travel-pwa-v32';
 const APP_SHELL = [
  './','./index.html','./Currency-calculator.html','./manifest.json',
  './journal/','./journal/index.html','./journal/style.css','./journal/app.js',
  './icons/icon-180.png','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-512-maskable.png','./icons/favicon-32.png','./icons/favicon-16.png'
 ];
 const RATES_URL_PREFIX='https://latest.currency-api.pages.dev/v1/currencies/ils.json';
-self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(APP_SHELL)).then(()=>self.skipWaiting())));
+self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE_NAME).then(c=>c.addAll(APP_SHELL.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE_NAME).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{
  const req=event.request;if(req.method!=='GET')return;
