@@ -2,6 +2,7 @@
 'use strict';
 const STORAGE_KEY='travelJournalTripsV1';
 const GEMINI_KEY_STORAGE='travelJournalGeminiApiKey';
+const MAX_SHARE_URL=200000;
 const GEMINI_MODEL='gemini-3.5-flash-lite';
 const $=id=>document.getElementById(id);
 // מסך עריכת טיול נפרד חזותית + חיווי שמירה אוטומטית.
@@ -444,8 +445,8 @@ async function shareTrip(t){
   const shareUrl=new URL(location.href);
   shareUrl.hash='share='+token;
 
-  if(shareUrl.href.length>7000){
-   toast('הטיול גדול מדי לקישור. השתמש בייצוא לקובץ.');
+  if(shareUrl.href.length>MAX_SHARE_URL){
+   toast(`הטיול גדול מדי לשיתוף (${shareUrl.href.length.toLocaleString('he-IL')} תווים, המגבלה ${MAX_SHARE_URL.toLocaleString('he-IL')}). נסה לקצר הערות או לפצל לשני טיולים.`);
    return;
   }
 
@@ -575,8 +576,8 @@ async function exportTrip(t){
 
   const shareUrl=new URL(location.href);
   shareUrl.hash='share='+token;
-  if(shareUrl.href.length>7000){
-   toast('הטיול גדול מדי ליצירת קישור.');
+  if(shareUrl.href.length>MAX_SHARE_URL){
+   toast(`הטיול גדול מדי לייצוא (${shareUrl.href.length.toLocaleString('he-IL')} תווים, המגבלה ${MAX_SHARE_URL.toLocaleString('he-IL')}). נסה לקצר הערות או לפצל לשני טיולים.`);
    return;
   }
 
