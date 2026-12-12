@@ -211,3 +211,6 @@ body.editing-day #editor>label,body.editing-day #editor .trip-details-toggle-row
 .att-caret{font-size:.78rem;white-space:nowrap;opacity:.85}
 .att-body{margin-top:8px;padding:10px;background:#fffdf5;border:1px dashed #d9a93f;border-radius:11px}
 .trip-attachments{margin:0 0 12px}
+
+/* Version 10.4: keep hidden native file inputs hidden (the global input{display:block} rule overrode [hidden]) */
+input[hidden],input[type=file][hidden]{display:none!important}
