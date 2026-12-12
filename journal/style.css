@@ -200,3 +200,6 @@ body.editing-day #editor>label,body.editing-day #editor .trip-details-toggle-row
 
 .day-order-actions{display:inline-flex;gap:6px}
 .day-order-actions button{min-width:40px}
+
+.day-date-note{font-size:.8rem;color:#667085;margin:-2px 0 8px}
+.day-date input:disabled{background:#eef2f7;color:#344054}
