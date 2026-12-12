@@ -224,8 +224,14 @@ function segmentHtml(day,a,b){
  const rec=(day.segmentRecommendations||{})[`${a.id}__${b.id}`];
  const names={walking:'🚶 הליכה',transit:'🚌 תחבורה ציבורית',driving:'🚗 רכב'};
  const shown=['walking','transit','driving'].filter(m=>enabled[m]!==false);
- const buttons=shown.map(m=>`<a class="route-mode full-route-mode seg-mode ${rec===m?'recommended':''}" target="_blank" rel="noopener" href="${esc(routeUrl({from,to},m))}"><span>${names[m]}</span>${rec===m?'<span class="route-ai-mark">✨ המלצת AI</span>':''}</a>`).join('');
- const note=rec&&enabled[rec]===false?`<div class="segment-note">המלצת AI: ${names[rec]} (אמצעי זה אינו מסומן)</div>`:'';
+ const fallbackOrder={transit:['driving','walking'],driving:['transit','walking'],walking:['transit','driving']};
+ const recOff=!!rec&&enabled[rec]===false;
+ const alt=recOff?(fallbackOrder[rec]||[]).find(m=>enabled[m]!==false):'';
+ const buttons=shown.map(m=>{
+  const isRec=rec===m,isAlt=alt===m;
+  return `<a class="route-mode full-route-mode seg-mode ${isRec?'recommended':''} ${isAlt?'alt-recommended':''}" target="_blank" rel="noopener" href="${esc(routeUrl({from,to},m))}"><span>${names[m]}</span>${isRec?'<span class="route-ai-mark">✨ המלצת AI</span>':''}${isAlt?'<span class="route-ai-mark alt">חלופה מומלצת</span>':''}</a>`;
+ }).join('');
+ const note=recOff?`<div class="segment-note">המלצת AI: ${names[rec]} (אמצעי זה אינו מסומן)${alt?` · החלופה המומלצת: ${names[alt]}`:''}</div>`:'';
  return `<div class="segment-title">מקטע: ${esc(a.short||a.label)} ← ${esc(b.short||b.label)}</div>${shown.length?`<div class="route-mode-buttons">${buttons}</div>`:'<div class="segment-note">סמן לפחות אמצעי תחבורה אחד כדי להציג מסלול</div>'}${note}`;
 }
 function refreshSegments(di){

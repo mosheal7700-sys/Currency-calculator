@@ -175,3 +175,7 @@ body.editing-day #editor>label,body.editing-day #editor .trip-details-toggle-row
 .day-screen-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .day-screen-actions .primary{grid-column:1/-1}
 #days>.day-add-actions{margin-top:10px}
+
+/* Version 9.6: alternative recommendation when the AI choice is unchecked */
+.route-mode.alt-recommended{background:#fff1dc;border:2px solid #d9780a;color:#7a3d00;font-weight:750;box-shadow:0 0 0 2px #d9780a22}
+.route-ai-mark.alt{background:#ffe2b8;color:#7a3d00;border:1px solid #d9780a;font-size:.72rem;padding:3px 7px}
