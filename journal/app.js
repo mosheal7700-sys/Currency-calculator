@@ -812,12 +812,13 @@ function addAiCandidate(button){
 }
 
 function getGeminiKey(){return localStorage.getItem(GEMINI_KEY_STORAGE)||''}
+let groundingOff=false; // אם בקשה עם חיפוש גוגל נכשלה (מגבלה/אי-תמיכה), ממשיכים בלי חיפוש עד לרענון הדף
 async function gemini(prompt,opts={}){
  const key=getGeminiKey();if(!key)throw new Error('לא נמצא מפתח Gemini. חזור לדף הבית והזן מפתח בהגדרות AI.');
  const url=`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
- const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],...(opts.search?{tools:[{google_search:{}}]}:{}),generationConfig:{temperature:0.2,maxOutputTokens:1200}})});
+ const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],...(opts.search&&!groundingOff?{tools:[{google_search:{}}]}:{}),generationConfig:{temperature:0.2,maxOutputTokens:1200}})});
  let data={};try{data=await response.json()}catch{}
- if(!response.ok&&opts.search&&response.status===400)return gemini(prompt,{...opts,search:false});
+ if(!response.ok&&opts.search){groundingOff=true;return gemini(prompt,{...opts,search:false})}
  if(!response.ok){
   const msg=data?.error?.message||`HTTP ${response.status}`;
   if(response.status===400||response.status===403)throw new Error('Gemini דחה את הבקשה או את המפתח. בדוק שהמפתח תקין ושיש הרשאה לשימוש ב-Gemini API.');
