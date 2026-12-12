@@ -203,3 +203,11 @@ body.editing-day #editor>label,body.editing-day #editor .trip-details-toggle-row
 
 .day-date-note{font-size:.8rem;color:#667085;margin:-2px 0 8px}
 .day-date input:disabled{background:#eef2f7;color:#344054}
+
+/* Version 10.3: collapsible attachments at trip / day / place level */
+.attachments{margin-top:10px;padding:0;background:none;border:0}
+.att-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:right;background:#eef2f7;color:#475467;border:1px solid #d0d9e5;border-radius:11px;padding:10px 12px;font-weight:600}
+.att-toggle.has{background:#fff1c9;color:#6b4a06;border:2px solid #d9a93f;font-weight:750}
+.att-caret{font-size:.78rem;white-space:nowrap;opacity:.85}
+.att-body{margin-top:8px;padding:10px;background:#fffdf5;border:1px dashed #d9a93f;border-radius:11px}
+.trip-attachments{margin:0 0 12px}

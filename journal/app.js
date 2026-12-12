@@ -22,10 +22,18 @@ const getFile=id=>idb('readonly',st=>st.get(id)).catch(()=>null);
 const delFile=id=>idb('readwrite',st=>st.delete(id)).catch(()=>{});
 const fileUrls=new Map();
 async function fileUrl(id){if(fileUrls.has(id))return fileUrls.get(id);const blob=await getFile(id);if(!blob)return '';const u=URL.createObjectURL(blob);fileUrls.set(id,u);return u}
-function deleteFilesOf(places){(places||[]).forEach(p=>(p.attachments||[]).forEach(a=>{if(a.kind!=='link'){delFile(a.id);const u=fileUrls.get(a.id);if(u){URL.revokeObjectURL(u);fileUrls.delete(a.id)}}}))}
+const linksOnly=l=>(l||[]).filter(a=>a&&a.kind==='link'&&safeHttp(a.url));
+function deleteAttList(list){(list||[]).forEach(a=>{if(a.kind!=='link'){delFile(a.id);const u=fileUrls.get(a.id);if(u){URL.revokeObjectURL(u);fileUrls.delete(a.id)}}})}
+function deleteFilesOf(places){(places||[]).forEach(p=>deleteAttList(p.attachments))}
+function deleteDayFiles(day){if(!day)return;deleteAttList(day.attachments);deleteFilesOf(day.places)}
+function allAttLists(t){
+ const lists=[t.attachments=t.attachments||[]];
+ (t.days||[]).forEach(d=>{lists.push(d.attachments=d.attachments||[]);(d.places||[]).forEach(p=>lists.push(p.attachments=p.attachments||[]))});
+ return lists;
+}
 const blobToDataUrl=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>rej(r.error);r.readAsDataURL(b)});
 const isFirstRun=localStorage.getItem(STORAGE_KEY)===null;
-let trips=loadTrips(),editingId=null,draftDays=[],autoSaveTimer=null,autoSaveBusy=false,openDayIdx=null;
+let trips=loadTrips(),editingId=null,draftDays=[],autoSaveTimer=null,autoSaveBusy=false,openDayIdx=null,draftTripObj={attachments:[]};
 function loadTrips(){
  try{
   if(isFirstRun){
@@ -63,7 +71,7 @@ function render(){
 function openEditor(t=null){
  editingId=t?.id||null;
  draftDays=clone(t?.days||[]);let foundOpen=false;draftDays.forEach(d=>{if(!d.collapsed&&!foundOpen)foundOpen=true;else d.collapsed=true});
- openDayIdx=null;document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
+ openDayIdx=null;attOpen.clear();draftTripObj={attachments:clone(t?.attachments||[])};document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
  $('tripName').value=t?.name||'';$('tripStart').value=t?.start||'';$('tripEnd').value=t?.end||'';$('tripNotes').value=t?.notes||'';lastAutoEnd=(validISO(t?.start)&&draftDays.length&&t?.end===addDaysISO(t.start,draftDays.length-1))?t.end:'';applyDates();
  $('tripDetailsFields').hidden=true;$('tripDetailsToggle').textContent='＋ פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','false');renderDays();$('editor').hidden=false;document.body.classList.add('editing-trip');$('editor').scrollIntoView({behavior:'smooth',block:'start'});
  if(!t){addDay(true)}
@@ -291,7 +299,7 @@ function daySummaryHtml(d,di){
  const places=d.places||[];
  const names=places.map(p=>p.name||p.searchText||p.address).filter(Boolean);
  const ends=[(d.anchor||'').trim(),(d.endAnchor||'').trim()];
- const parts=[`📍 ${places.length} מקומות`];if(d.date)parts.unshift(`🗓 ${esc(d.date)}`);
+ const parts=[`📍 ${places.length} מקומות`];if((d.attachments||[]).length)parts.push(`📎 ${d.attachments.length}`);if(d.date)parts.unshift(`🗓 ${esc(d.date)}`);
  return `<section class="day-card day-summary" data-day="${di}">
   <div class="day-head">
    <div class="day-title-group"><strong class="day-title">יום ${di+1}</strong><button type="button" class="day-toggle" data-toggle-day="${di}" aria-label="פתח את יום ${di+1}">＋ פתח יום</button></div>
@@ -307,6 +315,7 @@ function dayScreenHtml(d,di){
   <div class="day-body">
    <label class="day-date">תאריך <input type="date" data-day-date="${di}" value="${esc(d.date||'')}" ${di===0?'':'disabled'}></label>
    <div class="day-date-note">${di===0?'שינוי התאריך מעדכן את תאריך תחילת הטיול ואת כל הימים העוקבים.':(d.date?'התאריך מחושב אוטומטית לפי תאריך תחילת הטיול.':'הגדר תאריך ליום 1 כדי שהימים יקבלו תאריכים.')}</div>
+   ${renderAttachments(d.attachments,`d:${di}`,'צילומים ומסמכים של היום')}
    ${renderRoutePanel(d,di)}
    <div class="day-places">${renderDayItinerary(d,di)}</div>
    <div class="day-ai-organizer">
@@ -343,7 +352,7 @@ function renderDays(){
   $('days').innerHTML=dayScreenHtml(draftDays[openDayIdx],openDayIdx);
  }else{
   $('editorTitle').textContent=editingId?'עריכת טיול':'טיול חדש';
-  $('days').innerHTML=draftDays.map(daySummaryHtml).join('')+`<div class="day-add-actions"><button type="button" class="secondary small add-day" data-add-day-after="-1">＋ הוסף יום</button></div>`;
+  $('days').innerHTML=`<div class="trip-attachments">${renderAttachments(draftTripObj.attachments,'t','מסמכי הטיול – טיסות, ויזה ועוד')}</div>`+draftDays.map(daySummaryHtml).join('')+`<div class="day-add-actions"><button type="button" class="secondary small add-day" data-add-day-after="-1">＋ הוסף יום</button></div>`;
  }
  draftDays.forEach((d,di)=>(d.places||[]).forEach((p,pi)=>{
   if(p.aiAnswer){const box=$(`aiAnswer${di}-${pi}`);if(box){try{JSON.parse(p.aiAnswer);renderAiAnswer(box,p.aiAnswer,di)}catch{}}}
@@ -358,12 +367,12 @@ function moveDay(di,delta){
  toast(`היום הועבר למקום ${to+1}${$('tripStart').value?' – התאריכים עודכנו לפי הסדר החדש':''}`);
 }
 function showDay(di){
- readInputs();openDayIdx=di;
+ readInputs();attOpen.clear();openDayIdx=di;
  if(!(history.state&&history.state.jDay!==undefined))history.pushState({jDay:di},'');else history.replaceState({jDay:di},'');
  renderDays();window.scrollTo({top:0});
 }
 function showDaysList(){
- readInputs();openDayIdx=null;renderDays();window.scrollTo({top:0});
+ readInputs();attOpen.clear();openDayIdx=null;renderDays();window.scrollTo({top:0});
 }
 function backToDays(){
  if(history.state&&history.state.jDay!==undefined)history.back();else showDaysList();
@@ -371,15 +380,19 @@ function backToDays(){
 window.addEventListener('popstate',()=>{
  if(openDayIdx!==null&&!(history.state&&history.state.jDay!==undefined)&&!$('editor').hidden){scheduleAutoSave(0);showDaysList()}
 });
-function renderAttachments(p,di,pi){
- const items=(p.attachments||[]).map((a,ai)=>{
-  const del=`<button type="button" class="att-del" data-att-del="${di}-${pi}-${ai}" aria-label="הסר" title="הסר">✕</button>`;
+const attOpen=new Set();
+function attHolder(scope){const [k,x,y]=scope.split(':');if(k==='t')return draftTripObj;if(k==='d')return draftDays[+x];return draftDays[+x]?.places[+y]}
+function renderAttachments(list,scope,label){
+ list=list||[];const open=attOpen.has(scope),n=list.length;
+ const items=list.map((a,ai)=>{
+  const del=`<button type="button" class="att-del" data-att-del="${scope}" data-att-idx="${ai}" aria-label="הסר" title="הסר">✕</button>`;
   const title=esc(a.title||a.fileName||'קובץ');
   if(a.kind==='link'){const u=safeHttp(a.url);return `<div class="att-item">${u?`<a target="_blank" rel="noopener" href="${esc(u)}">🔗 ${title}</a>`:`<span>🔗 ${title}</span>`}${del}</div>`}
   if(a.kind==='pdf')return `<div class="att-item"><button type="button" class="secondary small" data-att-pdf="${esc(a.id)}" data-att-file="${esc(a.id)}">📄 ${title}</button>${del}</div>`;
   return `<div class="att-item att-image"><img data-att-file="${esc(a.id)}" alt="${title}"><span>${title}</span>${del}</div>`;
  }).join('');
- return `<div class="attachments"><strong>📎 צילומים ומסמכים</strong>${items?`<div class="att-list">${items}</div>`:'<div class="att-empty">כרטיסים, הזמנות ואישורים: קישור, תמונה או PDF</div>'}<div class="att-actions"><button type="button" class="secondary small" data-att-link="${di}-${pi}">＋ קישור</button><button type="button" class="secondary small" data-att-pick="${di}-${pi}">＋ תמונה / PDF</button></div></div>`;
+ const body=open?`<div class="att-body">${items?`<div class="att-list">${items}</div>`:'<div class="att-empty">קישור, תמונה או PDF: כרטיסים, הזמנות ואישורים</div>'}<div class="att-actions"><button type="button" class="secondary small" data-att-link="${scope}">＋ קישור</button><button type="button" class="secondary small" data-att-pick="${scope}">＋ תמונה / PDF</button></div></div>`:'';
+ return `<div class="attachments"><button type="button" class="att-toggle ${n?'has':''}" data-att-toggle="${scope}" aria-expanded="${open}"><span>📎 ${label}${n?` · ${n}`:''}</span><span class="att-caret">${open?'▲ סגור':'▼ פתח'}</span></button>${body}</div>`;
 }
 function hydrateAttachments(){
  document.querySelectorAll('[data-att-file]').forEach(async el=>{
@@ -410,8 +423,8 @@ async function storeAttachmentFile(f){
  const id=uid();await putFile(id,blob);
  return {id,kind:isPdf?'pdf':'image',title:(f.name||'קובץ').replace(/\.[^.]+$/,''),fileName:f.name||'',size:blob.size};
 }
-function addAttachmentLink(di,pi){
- readInputs();const p=draftDays[di]?.places[pi];if(!p)return;
+function addAttachmentLink(scope){
+ readInputs();const p=attHolder(scope);if(!p)return;
  let url=prompt('הדבק קישור (הזמנה, כרטיס, מלון וכו׳):','https://');if(!url)return;url=url.trim();
  if(!/^https?:\/\//i.test(url))url='https://'+url;
  let host='';try{host=new URL(url).hostname;if(!host)throw 0}catch{toast('הקישור אינו תקין');return}
@@ -420,12 +433,16 @@ function addAttachmentLink(di,pi){
  renderDays();scheduleAutoSave(0);
 }
 let attTarget=null;
-async function clonePlaceDeep(p){
- const q=clone(p);q.id=uid();delete q.expanded;q.attachments=[];
- for(const a of p.attachments||[]){
-  if(a.kind==='link')q.attachments.push({...a,id:uid()});
-  else{const blob=await getFile(a.id);if(blob){const nid=uid();await putFile(nid,blob);q.attachments.push({...a,id:nid})}}
+async function cloneAtts(list){
+ const out=[];
+ for(const a of list||[]){
+  if(a.kind==='link')out.push({...a,id:uid()});
+  else{const blob=await getFile(a.id);if(blob){const nid=uid();await putFile(nid,blob);out.push({...a,id:nid})}}
  }
+ return out;
+}
+async function clonePlaceDeep(p){
+ const q=clone(p);q.id=uid();delete q.expanded;q.attachments=await cloneAtts(p.attachments);
  return q;
 }
 async function duplicateDay(di){
@@ -436,7 +453,7 @@ async function duplicateDay(di){
  for(const [k,v] of Object.entries(src.segmentRecommendations||{})){
   const [a,b]=k.split('__');const na=a==='anchor'?a:idMap[a],nb=b==='endAnchor'?b:idMap[b];if(na&&nb)rec[`${na}__${nb}`]=v;
  }
- const day={...clone(src),id:uid(),date:'',places,segmentRecommendations:rec,segmentModes:{},collapsed:true};
+ const day={...clone(src),id:uid(),date:'',attachments:await cloneAtts(src.attachments),places,segmentRecommendations:rec,segmentModes:{},collapsed:true};
  draftDays.splice(di+1,0,day);applyDates();renderDays();scheduleAutoSave(0);toast(`יום ${di+1} שוכפל – היום החדש הוא יום ${di+2}`);
 }
 async function copyDayPlaces(di){
@@ -478,7 +495,7 @@ function renderPlace(p,di,pi){
     <div class="ai-question"><label>שאלה על המקום<div class="search-input-row"><input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב או אמור שאלה"><button type="button" class="mic-button secondary" data-voice-question="${di}-${pi}" aria-label="הכתבת שאלה" title="הכתבת שאלה">🎙️</button></div></label><span class="voice-status" id="questionVoiceStatus${di}-${pi}" aria-live="polite"></span><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
     <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?esc(p.aiAnswer):''}</div>
    </div>`:''}
-   ${renderAttachments(p,di,pi)}
+   ${renderAttachments(p.attachments,`p:${di}:${pi}`,'צילומים ומסמכים')}
    <div class="place-editor-actions"><button type="button" class="remove" data-remove-place="${di}-${pi}">הסר מיקום</button><button type="button" class="primary small" data-close-place="${di}-${pi}">סגור</button></div>
   </div>`:''}
  </article>`;
@@ -509,11 +526,11 @@ function addPlace(di){
 }
 function buildDraftTrip(){
  readInputs();
- return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays.map(d=>({id:d.id||uid(),date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
+ return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays.map(d=>({id:d.id||uid(),attachments:d.attachments||[],date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
 }
 function persistDraft(showStatus=false){
  if(!$('editor')||$('editor').hidden)return;
- const hasContent=$('tripName').value.trim()||$('tripStart').value||$('tripEnd').value||$('tripNotes').value.trim()||draftDays.some(d=>d.date||d.anchor||d.endAnchor||(d.places||[]).some(p=>p.searchText||p.name||p.address||p.town||p.notes));
+ const hasContent=draftTripObj.attachments.length||$('tripName').value.trim()||$('tripStart').value||$('tripEnd').value||$('tripNotes').value.trim()||draftDays.some(d=>d.date||d.anchor||d.endAnchor||(d.places||[]).some(p=>p.searchText||p.name||p.address||p.town||p.notes));
  if(!editingId&&!hasContent)return;
  const status=$('saveStatus');if(status)status.textContent='שומר…';
  const t=buildDraftTrip();
@@ -527,7 +544,7 @@ function scheduleAutoSave(delay=700){
  autoSaveTimer=setTimeout(()=>{autoSaveTimer=null;persistDraft(false)},delay);
 }
 function save(){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=null}persistDraft(true);render()}
-function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.days=(copy.days||[]).map(d=>({...d,places:(d.places||[]).map(p=>{delete p.expanded;p.attachments=(p.attachments||[]).filter(a=>a.kind==='link'&&safeHttp(a.url));return p})}));return copy}
+function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.attachments=linksOnly(copy.attachments);copy.days=(copy.days||[]).map(d=>({...d,attachments:linksOnly(d.attachments),places:(d.places||[]).map(p=>{delete p.expanded;p.attachments=linksOnly(p.attachments);return p})}));return copy}
 async function compressToBase64Url(text){
  if(!('CompressionStream'in window))return null;
  const stream=new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -555,12 +572,14 @@ function buildTripHtml(t,href){
   const finish=day.endAnchor?`<p><strong>נקודת סיום:</strong> ${esc(day.endAnchor)}</p>`:'';
   return `<section class="day">
     <h2>יום ${index+1}${day.date?` – ${esc(day.date)}`:''}</h2>
+    ${linksOnly(day.attachments).map(a=>`<div class="att">📎 <a href="${esc(safeHttp(a.url))}">${esc(a.title||a.url)}</a></div>`).join('')}
     ${start}
     <ol>${places||'<li>לא הוגדרו מקומות</li>'}</ol>
     ${finish}
    </section>`;
  }).join('');
  const notes=t.notes?`<p class="trip-notes">${esc(t.notes)}</p>`:'';
+ const tripLinks=linksOnly(t.attachments).map(a=>`<div class="att">📎 <a href="${esc(safeHttp(a.url))}">${esc(a.title||a.url)}</a></div>`).join('');
  return `<!doctype html>
 <html lang="he" dir="rtl">
 <head>
@@ -585,6 +604,7 @@ p{white-space:pre-wrap}
 <h1>${esc(tripName)}</h1>
 <p><strong>תאריכים:</strong> ${esc(dateText(t.start,t.end))}</p>
 ${notes}
+${tripLinks}
 <p><a class="share" href="${esc(href)}">פתח / ייבא את הטיול באפליקציה</a></p>
 <p class="muted">הקישור מכיל את נתוני הטיול. פתחו אותו כדי לייבא עותק ליומן באפליקציה, או ייבאו את הקובץ דרך „ייבוא טיול מקובץ”. מפתח Gemini והגדרות אישיות אינם נכללים. קישורים מצורפים נכללים; תמונות ומסמכים שנשמרו במכשיר השולח אינם נכללים.</p>
 </header>
@@ -633,14 +653,16 @@ function normalizeImportedTripBase(t){
 }
 function normalizeImportedTrip(t,keepFiles=false){
  const out=normalizeImportedTripBase(t);
- if(!keepFiles)out.days.forEach(d=>d.places.forEach(p=>{p.attachments=(p.attachments||[]).filter(a=>a.kind==='link'&&safeHttp(a.url))}));
+ out.attachments=Array.isArray(out.attachments)?out.attachments:[];
+ out.days.forEach(d=>{d.attachments=Array.isArray(d.attachments)?d.attachments:[]});
+ if(!keepFiles){out.attachments=linksOnly(out.attachments);out.days.forEach(d=>{d.attachments=linksOnly(d.attachments);d.places.forEach(p=>{p.attachments=linksOnly(p.attachments)})})}
  return out;
 }
 async function buildBackup(){
  const out=[];let files=0;
  for(const t of trips){
   const c=clone(t);
-  for(const d of c.days||[])for(const p of d.places||[])for(const a of p.attachments||[]){
+  for(const list of allAttLists(c))for(const a of list){
    if(a.kind!=='link'){const blob=await getFile(a.id);if(blob){a.data=await blobToDataUrl(blob);files++}}
   }
   out.push(c);
@@ -651,8 +673,8 @@ async function restoreBackup(list){
  let files=0;
  for(const raw of list){
   const t=normalizeImportedTrip(raw,true);t.id=raw.id||t.id;
-  for(const d of t.days)for(const p of d.places){
-   for(const a of p.attachments){
+  for(const list of allAttLists(t)){
+   for(const a of list){
     if(a.kind!=='link'&&a.data){try{await putFile(a.id,await (await fetch(a.data)).blob());files++}catch{}}
     delete a.data;
    }
@@ -878,8 +900,8 @@ $('tripDetailsToggle').addEventListener('click',()=>{const fields=$('tripDetails
 ['tripName','tripStart','tripEnd','tripNotes'].forEach(id=>$(id).addEventListener('input',()=>scheduleAutoSave()));
 $('tripStart').addEventListener('input',()=>{applyDates();if(openDayIdx===null&&!$('editor').hidden)renderDays()});
 window.addEventListener('pagehide',()=>{if(!$('editor').hidden)persistDraft(false)});
-$('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays};shareTrip(t)});
-$('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),days:draftDays})});
+$('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays};shareTrip(t)});
+$('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays})});
 $('days').addEventListener('input',e=>{
  const el=e.target;
  if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;const field=el.dataset.placeField;if(['searchText','name','town','address'].includes(field)){const card=el.closest('.place-editor');const links=card?.querySelector('.place-links');if(links)links.innerHTML=navLinks(draftDays[d].places[p]);const title=el.closest('.place')?.querySelector('.place-title');if(title&&(!draftDays[d].places[p].detailsVisible||field==='name'))title.textContent=draftDays[d].places[p].name||draftDays[d].places[p].searchText||`מיקום ${p+1} – טרם הוגדר`;refreshSegments(d);}}}
@@ -891,11 +913,12 @@ $('days').addEventListener('input',e=>{
  scheduleAutoSave();
 });
 $('days').addEventListener('click',e=>{
+ const attTog=e.target.closest('[data-att-toggle]');if(attTog){readInputs();const sc=attTog.dataset.attToggle;if(attOpen.has(sc))attOpen.delete(sc);else attOpen.add(sc);renderDays();return}
  const attDel=e.target.closest('[data-att-del]');
- if(attDel){readInputs();const [d,p,a]=attDel.dataset.attDel.split('-').map(Number);const pl=draftDays[d]?.places[p];const att=pl?.attachments?.[a];
-  if(att&&confirm(`להסיר את „${att.title||att.fileName||'הקובץ'}”?`)){if(att.kind!=='link'){delFile(att.id);const u=fileUrls.get(att.id);if(u){URL.revokeObjectURL(u);fileUrls.delete(att.id)}}pl.attachments.splice(a,1);renderDays();scheduleAutoSave(0)}return}
- const attLink=e.target.closest('[data-att-link]');if(attLink){const [d,p]=attLink.dataset.attLink.split('-').map(Number);addAttachmentLink(d,p);return}
- const attPick=e.target.closest('[data-att-pick]');if(attPick){const [d,p]=attPick.dataset.attPick.split('-').map(Number);attTarget={d,p};$('attFile').click();return}
+ if(attDel){readInputs();const holder=attHolder(attDel.dataset.attDel);const idx=+attDel.dataset.attIdx;const att=holder?.attachments?.[idx];
+  if(att&&confirm(`להסיר את „${att.title||att.fileName||'הקובץ'}”?`)){deleteAttList([att]);holder.attachments.splice(idx,1);renderDays();scheduleAutoSave(0)}return}
+ const attLink=e.target.closest('[data-att-link]');if(attLink){addAttachmentLink(attLink.dataset.attLink);return}
+ const attPick=e.target.closest('[data-att-pick]');if(attPick){attTarget=attPick.dataset.attPick;$('attFile').click();return}
  const attPdf=e.target.closest('[data-att-pdf]');if(attPdf){if(attPdf.dataset.url)window.open(attPdf.dataset.url,'_blank');else toast('הקובץ אינו קיים במכשיר הזה');return}
  const attImg=e.target.closest('img[data-att-file]');if(attImg){if(attImg.src&&!attImg.classList.contains('att-missing'))showLightbox(attImg.src);else toast('התמונה אינה קיימת במכשיר הזה');return}
  const dayUp=e.target.closest('[data-day-up]');if(dayUp){moveDay(+dayUp.dataset.dayUp,-1);return}
@@ -929,7 +952,7 @@ $('days').addEventListener('click',e=>{
  const addDayAfter=e.target.closest('[data-add-day-after]');if(addDayAfter){addDay(false);return}
  const backDays=e.target.closest('[data-back-days]');if(backDays){backToDays();return}
  const toggleDay=e.target.closest('[data-toggle-day]');if(toggleDay){showDay(+toggleDay.dataset.toggleDay);return}
- const rmDay=e.target.closest('[data-remove-day]');if(rmDay){readInputs();const d=+rmDay.dataset.removeDay;if(confirm(`להסיר את יום ${d+1} וכל המקומות שבו?`)){const [gone]=draftDays.splice(d,1);deleteFilesOf(gone&&gone.places);applyDates();renderDays();scheduleAutoSave(0)}return}
+ const rmDay=e.target.closest('[data-remove-day]');if(rmDay){readInputs();const d=+rmDay.dataset.removeDay;if(confirm(`להסיר את יום ${d+1} וכל המקומות שבו?`)){const [gone]=draftDays.splice(d,1);deleteDayFiles(gone);applyDates();renderDays();scheduleAutoSave(0)}return}
  const rm=e.target.closest('[data-remove-place]');if(rm){readInputs();const [d,p]=rm.dataset.removePlace.split('-').map(Number);const [gone]=draftDays[d].places.splice(p,1);deleteFilesOf(gone?[gone]:[]);renderDays();scheduleAutoSave(0);return}
  const close=e.target.closest('[data-close-place]');if(close){readInputs();const [d,p]=close.dataset.closePlace.split('-').map(Number);draftDays[d].places[p].expanded=false;renderDays();scheduleAutoSave(0);return}
  const toggle=e.target.closest('[data-toggle-place]');if(toggle){readInputs();const [d,p]=toggle.dataset.togglePlace.split('-').map(Number);const willOpen=!draftDays[d].places[p].expanded;draftDays.forEach(dd=>(dd.places||[]).forEach(pl=>{pl.expanded=false}));draftDays[d].places[p].expanded=willOpen;renderDays();scheduleAutoSave(0);return}
@@ -939,13 +962,13 @@ $('tripList').addEventListener('click',e=>{
  if(b.dataset.edit){const t=trips.find(x=>x.id===b.dataset.edit);if(t)openEditor(t)}
  if(b.dataset.share){const t=trips.find(x=>x.id===b.dataset.share);if(t)shareTrip(t)}
  if(b.dataset.export){const t=trips.find(x=>x.id===b.dataset.export);if(t)exportTrip(t)}
- if(b.dataset.delete){const t=trips.find(x=>x.id===b.dataset.delete);if(t&&confirm(`למחוק את הטיול „${t.name}”?`)){deleteFilesOf(allPlaces(t));trips=trips.filter(x=>x.id!==t.id);persist();render()}}
+ if(b.dataset.delete){const t=trips.find(x=>x.id===b.dataset.delete);if(t&&confirm(`למחוק את הטיול „${t.name}”?`)){deleteAttList(t.attachments);(t.days||[]).forEach(deleteDayFiles);trips=trips.filter(x=>x.id!==t.id);persist();render()}}
 });
 $('importBtn').addEventListener('click',()=>$('importFile').click());
 $('attFile').addEventListener('change',async e=>{
  const files=[...e.target.files];e.target.value='';const tg=attTarget;attTarget=null;
  if(!tg||!files.length)return;
- readInputs();const place=draftDays[tg.d]?.places[tg.p];if(!place)return;
+ readInputs();const place=attHolder(tg);if(!place)return;
  place.attachments=place.attachments||[];let added=0;
  for(const f of files){try{place.attachments.push(await storeAttachmentFile(f));added++}catch(err){toast(err.message||'לא ניתן לשמור את הקובץ')}}
  if(added){renderDays();scheduleAutoSave(0);toast(added===1?'הקובץ נוסף':`${added} קבצים נוספו`)}
