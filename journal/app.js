@@ -927,9 +927,23 @@ $('tripList').addEventListener('click',e=>{
  if(b.dataset.delete){const t=trips.find(x=>x.id===b.dataset.delete);if(t&&confirm(`למחוק את הטיול „${t.name}”?`)){trips=trips.filter(x=>x.id!==t.id);persist();render()}}
 });
 $('importBtn').addEventListener('click',()=>$('importFile').click());
+async function readTripFromFile(file){
+ const text=await file.text();
+ const looksHtml=/\.html?$/i.test(file.name||'')||/^\s*(<!doctype html|<html)/i.test(text.replace(/^﻿/,''));
+ let obj;
+ if(looksHtml){
+  const m=text.match(/#share=([A-Za-z0-9_-]+)/);
+  if(!m){const err=new Error('no-link');err.userMessage='בקובץ ה-HTML לא נמצא קישור טיול. ודא שזה קובץ שיוצא מהיומן.';throw err}
+  obj=JSON.parse(await decompressFromBase64Url(m[1]));
+ }else obj=JSON.parse(text);
+ if(!['travel-journal-trip-v1','travel-journal-trip-v2'].includes(obj.format)||!obj.trip)throw new Error('bad format');
+ return obj.trip;
+}
 $('importFile').addEventListener('change',async e=>{
  const file=e.target.files[0];if(!file)return;
- try{const obj=JSON.parse(await file.text());if(!['travel-journal-trip-v1','travel-journal-trip-v2'].includes(obj.format)||!obj.trip)throw new Error();trips.unshift(normalizeImportedTrip(obj.trip));persist();render();toast('הטיול יובא בהצלחה')}catch{toast('הקובץ אינו קובץ טיול תקין')}e.target.value='';
+ try{const trip=await readTripFromFile(file);trips.unshift(normalizeImportedTrip(trip));persist();render();toast('הטיול יובא בהצלחה')}
+ catch(err){toast(err.userMessage||'הקובץ אינו קובץ טיול תקין (נתמכים קובצי JSON וקובצי HTML שיוצאו מהיומן)')}
+ e.target.value='';
 });
 render();handleShareHash();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('../service-worker.js').catch(()=>{});
