@@ -218,3 +218,22 @@ input[hidden],input[type=file][hidden]{display:none!important}
 /* Version 10.5: place website + Google search buttons */
 .site-btn{filter:grayscale(1);opacity:.7}
 .site-btn.has{filter:none;opacity:1;background:#d8f3dc;border:2px solid #2e8b57;color:#14532d}
+
+/* Version 11: AI trip builder */
+body.editing-day #aiBuilder{display:none!important}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ai-builder{background:#f3f0ff;border:1px solid #c9bff0;border-radius:14px;padding:14px;margin:0 0 14px}
+.ai-builder[hidden]{display:none}
+.ai-builder-intro{margin:0 0 8px;font-size:.88rem;color:#4b3d8f}
+.ai-build-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ai-build-grid label{font-size:.85rem}
+.ai-check{display:flex;align-items:center;gap:8px;margin:10px 0;font-weight:400}
+.ai-check input{flex:0 0 auto}
+.ai-builder select{display:block;width:100%;margin-top:6px;padding:11px;border:1px solid #cfd8e3;border-radius:10px;font:inherit;background:#fff}
+.ai-build-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+
+.ai-builder .ai-check{display:flex;flex-direction:row;align-items:center;gap:10px;margin:12px 0;font-weight:400}
+.ai-builder .ai-check input{display:inline-block;flex:0 0 20px;width:20px;height:20px;margin:0;padding:0}
+.ai-builder .ai-check span{flex:1;line-height:1.4}
+
+[hidden]{display:none!important}

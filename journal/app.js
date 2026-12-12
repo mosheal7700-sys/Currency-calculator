@@ -71,7 +71,7 @@ function render(){
 function openEditor(t=null){
  editingId=t?.id||null;
  draftDays=clone(t?.days||[]);let foundOpen=false;draftDays.forEach(d=>{if(!d.collapsed&&!foundOpen)foundOpen=true;else d.collapsed=true});
- openDayIdx=null;attOpen.clear();draftTripObj={attachments:clone(t?.attachments||[])};document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
+ $('aiBuilder').hidden=true;$('aiBuildToggle').setAttribute('aria-expanded','false');$('aiBuildStatus').textContent='';$('aiDest').value='';openDayIdx=null;attOpen.clear();draftTripObj={attachments:clone(t?.attachments||[])};document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
  $('tripName').value=t?.name||'';$('tripStart').value=t?.start||'';$('tripEnd').value=t?.end||'';$('tripNotes').value=t?.notes||'';lastAutoEnd=(validISO(t?.start)&&draftDays.length&&t?.end===addDaysISO(t.start,draftDays.length-1))?t.end:'';applyDates();
  $('tripDetailsFields').hidden=true;$('tripDetailsToggle').textContent='＋ פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','false');renderDays();$('editor').hidden=false;document.body.classList.add('editing-trip');$('editor').scrollIntoView({behavior:'smooth',block:'start'});
  if(!t){addDay(true)}
@@ -816,7 +816,7 @@ let groundingOff=false; // אם בקשה עם חיפוש גוגל נכשלה (מ
 async function gemini(prompt,opts={}){
  const key=getGeminiKey();if(!key)throw new Error('לא נמצא מפתח Gemini. חזור לדף הבית והזן מפתח בהגדרות AI.');
  const url=`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(key)}`;
- const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],...(opts.search&&!groundingOff?{tools:[{google_search:{}}]}:{}),generationConfig:{temperature:0.2,maxOutputTokens:1200}})});
+ const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts:[{text:prompt}]}],...(opts.search&&!groundingOff?{tools:[{google_search:{}}]}:{}),generationConfig:{temperature:opts.temperature??0.2,maxOutputTokens:opts.maxTokens||1200}})});
  let data={};try{data=await response.json()}catch{}
  if(!response.ok&&opts.search){groundingOff=true;return gemini(prompt,{...opts,search:false})}
  if(!response.ok){
@@ -835,6 +835,81 @@ function extractJson(text){
  if(start<0||end<=start)throw new Error('תשובת הזיהוי לא הייתה במבנה צפוי.');
  return JSON.parse(cleaned.slice(start,end+1));
 }
+
+// ---------- בניית טיול עם AI ----------
+const placeHasContent=p=>!!(p&&((p.name||'').trim()||(p.searchText||'').trim()||(p.address||'').trim()||(p.town||'').trim()||(p.notes||'').trim()||(p.attachments||[]).length));
+function dayHasContent(d){return !!((d.places||[]).some(placeHasContent)||(d.anchor||'').trim()||(d.endAnchor||'').trim()||(d.attachments||[]).length)}
+function toggleAiBuilder(force){
+ const box=$('aiBuilder'),btn=$('aiBuildToggle');const open=force??box.hidden;
+ box.hidden=!open;btn.setAttribute('aria-expanded',String(open));
+ if(open){
+  if(!$('aiDest').value.trim())$('aiDest').value=$('tripName').value.trim();
+  const existing=draftDays.some(dayHasContent);$('aiModeRow').hidden=!existing;
+ }
+}
+function cleanAiDay(d,max,sameEnd){
+ const places=(Array.isArray(d.places)?d.places:[]).filter(x=>x&&String(x.name||'').trim()).slice(0,max).map(x=>normalizePlace({name:String(x.name).trim(),town:String(x.town||'').trim(),notes:String(x.notes||'').trim(),searchText:String(x.name).trim(),detailsVisible:true}));
+ const anchor=String(d.anchor||'').trim();
+ return {places,anchor,endAnchor:sameEnd?anchor:''};
+}
+async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastAnchor}){
+ const count=to-from+1;
+ const prompt=`אתה מתכנן טיולים מנוסה. בנה מסלול טיול עבור: "${dest}".${prefs?`\nהעדפות המטייל: ${prefs}.`:''}
+הטיול כולו הוא ${total} ימים. כעת בנה את ימים ${from} עד ${to} (${count} ${count===1?'יום':'ימים'}).${lastAnchor?` היום הקודם הסתיים באזור: ${lastAnchor}, והמשך את המסלול באופן הגיוני.`:''}${used.length?`\nיעדים שכבר הופיעו ואין לחזור עליהם: ${used.slice(-60).join(', ')}.`:''}
+לכל יום: בין ${min} ל-${max} יעדים (אתרים, שכונות, חופים, שווקים או מסעדות מוכרים), בסדר ביקור הגיוני וקרובים גיאוגרפית זה לזה כדי למזער נסיעות. אפשר לשנות אזור לינה בין ימים כשהמסלול מתקדם.
+החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"anchor":"עיר או אזור הלינה / נקודת המוצא של היום","places":[{"name":"שם היעד","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
+החזר בדיוק ${count} ימים. השתמש בשמות של מקומות אמיתיים ומוכרים בלבד, בעברית. אל תמציא מקומות או כתובות.`;
+ let lastErr;
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const raw=await gemini(prompt,{maxTokens:8192,temperature:0.5});
+   const obj=extractJson(raw);
+   if(!Array.isArray(obj.days)||!obj.days.length)throw new Error('התשובה לא כללה ימים');
+   return obj.days;
+  }catch(err){lastErr=err;if(/מפתח Gemini|מגבלת הבקשות|דחה את הבקשה/.test(err.message||''))throw err}
+ }
+ throw lastErr||new Error('לא התקבלה הצעה');
+}
+async function buildTripWithAI(){
+ const go=$('aiBuildGo'),status=$('aiBuildStatus');
+ const dest=$('aiDest').value.trim();
+ const total=Math.round(Number($('aiDays').value));
+ let min=Math.round(Number($('aiMin').value)),max=Math.round(Number($('aiMax').value));
+ if(!dest){toast('כתוב יעד או תיאור לטיול');$('aiDest').focus();return}
+ if(!(total>=1&&total<=30)){toast('מספר הימים חייב להיות בין 1 ל-30');return}
+ if(!(min>=1&&max>=1)){toast('הגדר מספר יעדים ליום');return}
+ if(min>max)[min,max]=[max,min];
+ readInputs();
+ const prefs=$('aiPrefs').value.trim(),sameEnd=$('aiReturn').checked;
+ const existing=draftDays.some(dayHasContent);const replace=existing&&$('aiMode').value==='replace';
+ if(replace&&!confirm('להחליף את כל הימים הקיימים בטיול? המקומות, העוגנים והקבצים המצורפים של הימים הקיימים יימחקו.'))return;
+ go.disabled=true;const result=[];const used=[];let failed=null;const BATCH=5;
+ try{
+  for(let from=1;from<=total;from+=BATCH){
+   const to=Math.min(total,from+BATCH-1);
+   status.textContent=`Gemini בונה ימים ${from}–${to} מתוך ${total}…`;
+   const days=await requestAiDays({dest,prefs,total,from,to,min,max,used,lastAnchor:result.length?result[result.length-1].anchor:''});
+   days.slice(0,to-from+1).forEach(d=>{const c=cleanAiDay(d,max,sameEnd);if(c.places.length||c.anchor){result.push(c);c.places.forEach(p=>used.push(p.name))}});
+  }
+ }catch(err){failed=err}
+ go.disabled=false;
+ if(!result.length){status.textContent=failed?failed.message:'לא התקבלה הצעה. נסה שוב.';toast(status.textContent);return}
+ readInputs();
+ if(replace){draftDays.forEach(deleteDayFiles);draftDays=[]}
+ else{ // מסירים ימים ריקים לגמרי כדי שלא יישארו "חורים"
+  while(draftDays.length&&!dayHasContent(draftDays[draftDays.length-1])&&!(draftDays[draftDays.length-1].date))draftDays.pop();
+ }
+ result.forEach(c=>draftDays.push({id:uid(),date:'',anchor:c.anchor,endAnchor:c.endAnchor,collapsed:true,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},attachments:[],places:c.places}));
+ if(!$('tripName').value.trim())$('tripName').value=dest;
+ openDayIdx=null;applyDates();renderDays();scheduleAutoSave(0);
+ const placesCount=result.reduce((n,d)=>n+d.places.length,0);
+ status.textContent=failed?`נוצרו ${result.length} מתוך ${total} ימים (${placesCount} יעדים) – ${failed.message}`:`נוצרו ${result.length} ימים ו-${placesCount} יעדים. בדוק את ההצעה ועדכן לפי הצורך.`;
+ toast(failed?'נוצר רק חלק מהטיול – ראה הודעה בפאנל':'הטיול נבנה. בדוק את ההצעה');
+ toggleAiBuilder(false);
+ document.querySelector('.day-summary')?.scrollIntoView({behavior:'smooth',block:'start'});
+}
+$('aiBuildToggle').addEventListener('click',()=>toggleAiBuilder());
+$('aiBuildGo').addEventListener('click',buildTripWithAI);
 async function findPlace(di,pi){
  readInputs();const p=draftDays[di]?.places[pi];if(!p)return;
  const query=(p.searchText||p.name||p.address||'').trim();if(!query){toast('הקלד או אמור תחילה שם מקום או כתובת');return}
