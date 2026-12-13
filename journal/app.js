@@ -977,6 +977,15 @@ async function arrangeDays(days,opts,status){
  }
  return r;
 }
+let aiBarTimer=null;
+function aiBar(on){
+ const bar=$('aiProgressBar');if(!bar)return;
+ clearInterval(aiBarTimer);
+ if(!on){bar.hidden=true;return}
+ const t0=Date.now(),src=$('aiBuildStatus');bar.hidden=false;
+ const upd=()=>{const sec=Math.round((Date.now()-t0)/1000);bar.textContent=`⏳ ${src.textContent||'Gemini עובד…'} (${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')})`};
+ upd();aiBarTimer=setInterval(upd,500);
+}
 async function buildTripWithAI(){
  const go=$('aiBuildGo'),status=$('aiBuildStatus');
  const dest=$('aiDest').value.trim();
@@ -990,7 +999,7 @@ async function buildTripWithAI(){
  const prefs=$('aiPrefs').value.trim(),sameEnd=$('aiReturn').checked;
  const existing=draftDays.some(dayHasContent);const replace=existing&&$('aiMode').value==='replace';
  if(replace&&!confirm('להחליף את כל הימים הקיימים בטיול? המקומות, העוגנים והקבצים המצורפים של הימים הקיימים יימחקו.'))return;
- go.disabled=true;const result=[];const used=[];let failed=null;const BATCH=5;
+ go.disabled=true;aiBar(true);const result=[];const used=[];let failed=null;const BATCH=5;
  try{
   for(let from=1;from<=total;from+=BATCH){
    const to=Math.min(total,from+BATCH-1);
@@ -1000,7 +1009,7 @@ async function buildTripWithAI(){
   }
  }catch(err){failed=err}
  go.disabled=false;
- if(!result.length){status.textContent=failed?failed.message:'לא התקבלה הצעה. נסה שוב.';toast(status.textContent);return}
+ if(!result.length){aiBar(false);status.textContent=failed?failed.message:'לא התקבלה הצעה. נסה שוב.';toast(status.textContent);return}
  // לינה: נקודת ההתחלה של כל יום היא הלינה של הלילה הקודם; נקודת הסיום (אם נבחרה) היא הלינה של אותו ערב.
  result.forEach((c,i)=>{c.anchor=i===0?(c.startFrom||c.sleepAt):(result[i-1].sleepAt||c.startFrom||c.sleepAt);c.endAnchor=c.endAt?c.endAt:(sameEnd?(c.sleepAt||c.anchor):'')});
  readInputs();
@@ -1021,7 +1030,7 @@ async function buildTripWithAI(){
  const placesCount=result.reduce((n,d)=>n+d.places.length,0);
  const baseMsg=failed?`נוצרו ${result.length} מתוך ${total} ימים (${placesCount} יעדים) – ${failed.message}`:`נוצרו ${result.length} ימים ו-${placesCount} יעדים. בדוק את ההצעה ועדכן לפי הצורך.`;
  status.textContent=baseMsg;
- toast(failed?'נוצר רק חלק מהטיול – ראה הודעה בפאנל':'הטיול נבנה. בדוק את ההצעה');
+ toast(failed?'נוצר רק חלק מהטיול – ראה הודעה בפאנל':(($('aiEnrich').checked||$('aiReorder').checked||$('aiTransport').checked)?'הימים נוצרו. ממשיך להשלים כתובות, סדר והמלצות – ההתקדמות מוצגת בתחתית המסך':'הטיול נבנה. בדוק את ההצעה'));
  const notes=[];let stopped=false;
  if($('aiEnrich').checked){
   go.disabled=true;
@@ -1039,7 +1048,7 @@ async function buildTripWithAI(){
   notes.push(parts.join(' · ')+(r.error?` · הופסק (${r.error})`:''));
   if(r.error||r.failedDays){needAttention=true;notes.push(r.failedDays?`ב-${r.failedDays} ימים Gemini לא החזיר תשובה תקינה${r.reason?` (${r.reason})`:''} – אפשר להפעיל ידנית בכל יום עם „הצע סדר לפי אזורים” או „המלץ על תחבורה לכל מקטע”`:''); }
  }
- go.disabled=false;
+ go.disabled=false;aiBar(false);
  const finalMsg=baseMsg+(notes.filter(Boolean).length?' · '+notes.filter(Boolean).join(' · '):'');
  status.textContent=finalMsg;
  if(needAttention){

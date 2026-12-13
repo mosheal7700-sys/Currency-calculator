@@ -8,7 +8,7 @@
 <title>יומן טיולים</title><link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.5</p></div></header>
+<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.6</p></div></header>
 <main class="wrap">
 <section class="toolbar"><button id="newTripBtn" class="primary">＋ טיול חדש</button><button id="importBtn" class="secondary">ייבוא טיול / שחזור גיבוי</button><button id="backupBtn" class="secondary">גיבוי כל הטיולים</button><input id="attFile" type="file" accept="image/*,application/pdf" multiple hidden><input id="importFile" type="file" accept="application/json,.json,text/html,.html,.htm" hidden></section>
 <div id="sharedNotice" class="notice" hidden></div>
@@ -22,6 +22,7 @@
 <label>הערות כלליות<textarea id="tripNotes" rows="3" placeholder="רעיונות, מידע חשוב ותכנון כללי"></textarea></label>
 </div>
 <div class="section-head"><h3>תכנון לפי ימים</h3><button id="aiBuildToggle" type="button" class="secondary small" aria-expanded="false">✨ בנה טיול עם AI</button></div>
+<div id="aiProgressBar" class="ai-progress-bar" role="status" aria-live="polite" hidden></div>
 <div id="aiBuilder" class="ai-builder" hidden>
 <p class="ai-builder-intro">Gemini יציע ימים ויעדים לפי התיאור שלך. ההצעה היא נקודת פתיחה בלבד, ולכן כדאי לבדוק את המקומות ולזהות אותם עם „זהה מקום עם Gemini”.</p>
 <label>יעד / תיאור הטיול<input id="aiDest" maxlength="150" placeholder="לדוגמה: סיציליה והאיזור"></label>
