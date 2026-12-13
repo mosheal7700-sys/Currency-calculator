@@ -754,19 +754,23 @@ async function organizeDay(di){
  if(!day.places.length){toast('הוסף לפחות נקודת עניין אחת כדי לסדר את היום');return}
  const anchor=(day.anchor||'').trim(),endAnchor=(day.endAnchor||'').trim();
  if(!anchor||!endAnchor){toast('הזן גם נקודת התחלה וגם נקודת סיום לפני סידור היום');return}
- const places=day.places.map((p,i)=>({index:i,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
+ const places=day.places.map((p,i)=>({"מספר":i+1,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
  const button=document.querySelector(`[data-organize-day="${di}"]`);
  if(button){button.disabled=true;button.textContent='Gemini מסדר…'}
  try{
-  const orderRaw=await gemini(`אתה מתכנן טיול. סדר את נקודות העניין בסדר ביקור הגיוני בין נקודת התחלה קבועה לבין נקודת סיום קבועה.
+  const orderPrompt=`אתה מתכנן טיול. סדר את נקודות העניין בסדר ביקור הגיוני בין נקודת התחלה קבועה לבין נקודת סיום קבועה.
 נקודת התחלה (חובה להישאר ראשונה): "${anchor}".
 נקודת סיום (חובה להישאר אחרונה): "${endAnchor}".
 אסור לשנות, להחליף או לכלול את נקודות הקצה ברשימת נקודות העניין. סדר רק את נקודות העניין שבין שתי נקודות הקצה. אין לך כלי מפות או נתוני זמן אמת; אל תמציא מרחקים או זמני נסיעה.
-החזר JSON בלבד: {"orderedIndices":[מספרי האינדקס המקוריים],"explanation":"הסבר קצר בעברית"}. כל אינדקס חייב להופיע פעם אחת בלבד.
+החזר JSON בלבד: {"orderedIndices":[${places.length} מספרים מתוך השדה "מספר", כל אחד פעם אחת בלבד]}. ללא הסברים.
 נקודות העניין:
-${JSON.stringify(places)}`);
-  const orderObj=parseGeminiJson(orderRaw),order=orderObj.orderedIndices;
-  if(!Array.isArray(order)||order.length!==day.places.length||new Set(order).size!==day.places.length||order.some(n=>!Number.isInteger(n)||n<0||n>=day.places.length))throw new Error('Gemini החזיר סדר אתרים שאינו תקין. נסה שוב.');
+${JSON.stringify(places)}`;
+  let order=null;
+  for(let attempt=0;attempt<3&&!order;attempt++){
+   try{order=parseOrder(extractJson(await gemini(orderPrompt+(attempt?'\nהקפד להחזיר בדיוק '+places.length+' מספרים שונים מתוך השדה "מספר".':''),{maxTokens:2048,temperature:0.2})).orderedIndices,places.length)}
+   catch(err){if(isFatalAi(err))throw err}
+  }
+  if(!order)throw new Error('Gemini החזיר סדר אתרים שאינו תקין גם אחרי כמה ניסיונות. נסה שוב בעוד רגע.');
   const proposed=order.map(i=>day.places[i]);
   const routeStops=[{name:anchor},...proposed.map(p=>({name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''})),{name:endAnchor}];
   const expectedCount=routeStops.length-1;
@@ -885,6 +889,7 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep}){
 הטיול כולו הוא ${total} ימים. כעת בנה את ימים ${from} עד ${to} (${count} ${count===1?'יום':'ימים'}).${lastSleep?` הלילה שלפני יום ${from} ישנו ב: ${lastSleep}; המשך את המסלול משם באופן הגיוני.`:''}${used.length?`\nיעדים שכבר הופיעו ואין לחזור עליהם: ${used.slice(-60).join(', ')}.`:''}
 לכל יום: בין ${min} ל-${max} יעדים (אתרים, שכונות, חופים, שווקים או מסעדות מוכרים), בסדר ביקור הגיוני וקרובים גיאוגרפית זה לזה כדי למזער נסיעות.
 לינה: בטיול עירוני (עיר אחת) יש מקום לינה אחד לכל הטיול. בטיול אזורי (כמה ערים או אזורים) החלף אזור לינה רק כשיש הגיון גיאוגרפי ולא בכל יום; ביום מעבר בחר יעדים שנמצאים בדרך אל אזור הלינה החדש. לכל יום ציין startFrom (איפה ישנו בלילה הקודם) ו-sleepAt (איפה ישנים בלילה של אותו יום), כעיר או אזור.
+אם המטייל ציין מלון או מקום לינה ספציפי, השתמש בשמו המדויק ב-startFrom/sleepAt. נקודות ההתחלה והסיום, שדה התעופה והמלון הם עוגנים ואסור שיופיעו ברשימת places.
 אם המטייל ביקש נקודת התחלה או סיום מיוחדת (למשל שדה תעופה ביום הראשון או האחרון), ציין אותה: ביום הראשון ב-startFrom, וביום האחרון בשדה endAt (למשל "שדה התעופה בפאפוס"). בשאר הימים השאר endAt ריק.
 החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","places":[{"name":"שם היעד","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
 החזר בדיוק ${count} ימים. השתמש בשמות של מקומות אמיתיים ומוכרים בלבד, בעברית. אל תמציא מקומות או כתובות.`;
@@ -965,14 +970,23 @@ async function aiArrangeDay(day,{reorder,transport}){
 }
 function refreshIfVisible(day){const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx)renderDays();scheduleAutoSave(0)}
 async function arrangeDays(days,opts,status){
- const r={orderDone:0,modesDone:0,failedDays:0,error:'',reason:''};
+ const r={orderDone:0,modesDone:0,failedDays:0,error:'',reason:''};const retry=[];
  for(let i=0;i<days.length;i++){
   status.textContent=`${opts.reorder?'מסדר לפי אזורים':''}${opts.reorder&&opts.transport?' ומוסיף ':''}${opts.transport?'המלצות תחבורה':''}: יום ${i+1} מתוך ${days.length}…`;
   try{
    const x=await aiArrangeDay(days[i],opts);
    if(x.order)r.orderDone++;if(x.modes)r.modesDone++;
-   if((x.wantOrder&&!x.order)||(x.wantModes&&!x.modes)){r.failedDays++;r.reason=x.reason||r.reason}
    if(x.order||x.modes)refreshIfVisible(days[i]);
+   if((x.wantOrder&&!x.order)||(x.wantModes&&!x.modes)){retry.push({i,needOrder:x.wantOrder&&!x.order,needModes:x.wantModes&&!x.modes,reason:x.reason})}
+  }catch(err){r.error=String(err.message).slice(0,80);return r}
+ }
+ for(const t of retry){ // ניסיון חוזר אחד לימים שנכשלו
+  status.textContent=`מנסה שוב את יום ${t.i+1}…`;
+  try{
+   const x=await aiArrangeDay(days[t.i],{reorder:t.needOrder,transport:t.needModes});
+   if(x.order){r.orderDone++}if(x.modes){r.modesDone++}
+   if(x.order||x.modes)refreshIfVisible(days[t.i]);
+   if((x.wantOrder&&!x.order)||(x.wantModes&&!x.modes)){r.failedDays++;r.reason=x.reason||t.reason||r.reason}
   }catch(err){r.error=String(err.message).slice(0,80);return r}
  }
  return r;
@@ -1012,6 +1026,13 @@ async function buildTripWithAI(){
  if(!result.length){aiBar(false);status.textContent=failed?failed.message:'לא התקבלה הצעה. נסה שוב.';toast(status.textContent);return}
  // לינה: נקודת ההתחלה של כל יום היא הלינה של הלילה הקודם; נקודת הסיום (אם נבחרה) היא הלינה של אותו ערב.
  result.forEach((c,i)=>{c.anchor=i===0?(c.startFrom||c.sleepAt):(result[i-1].sleepAt||c.startFrom||c.sleepAt);c.endAnchor=c.endAt?c.endAt:(sameEnd?(c.sleepAt||c.anchor):'')});
+ const nrm=x=>String(x||'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+ const sameAs=(a,b)=>{a=nrm(a);b=nrm(b);return a.length>=4&&b.length>=4&&(a.includes(b)||b.includes(a))};
+ const airportRe=/(נמל תעופה|נמל התעופה|שדה תעופה|שדה התעופה|airport)/i;
+ result.forEach(c=>{c.places=c.places.filter(p=>{const n=p.name||'';
+  if([c.anchor,c.endAnchor,c.sleepAt,c.startFrom].some(a=>a&&sameAs(n,a)))return false;
+  if(airportRe.test(n)&&[c.anchor,c.endAnchor].some(a=>a&&airportRe.test(a)))return false;
+  return true})});
  readInputs();
  if(replace){draftDays.forEach(deleteDayFiles);draftDays=[]}
  else{
@@ -1073,7 +1094,7 @@ async function enrichDays(days,dest,status){
    if(out.length===list.length)list.forEach((x,k)=>{
     const a=String(out[k]?.address||'').trim(),w=safeHttp(out[k]?.website);
     if(a&&!x.address){x.address=a;filled++}
-    if(w&&!x.website)x.website=w;
+    if(w&&!x.website){try{x.website=new URL(w).origin}catch{x.website=w}} // רק דומיין ראשי: קישורי עומק שהמודל מנחש נוטים לא להיפתח
    });
   }catch(err){
    const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx){renderDays()}scheduleAutoSave(0);
