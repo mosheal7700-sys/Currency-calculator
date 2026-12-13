@@ -898,46 +898,82 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep}){
  throw lastErr||new Error('לא התקבלה הצעה');
 }
 const isFatalAi=err=>/מפתח Gemini|מגבלת הבקשות|דחה את הבקשה/.test(err?.message||'');
-// מסדר יעדים לפי אזורים ו/או מוסיף המלצות תחבורה ליום אחד, בקריאה אחת (ללא חלונות אישור).
-async function aiArrangeDay(day,{reorder,transport}){
- const places=day.places||[];if(!places.length)return false;
+// מסדר יעדים לפי אזורים ו/או מוסיף המלצות תחבורה ליום אחד (ללא חלונות אישור).
+// תחילה קריאה אחת לשניהם; אם התשובה לא תקינה, ניסיון נפרד לכל חלק. מחזיר מה הצליח.
+function parseOrder(o,n){
+ if(!Array.isArray(o)||o.length!==n)return null;
+ const nums=o.map(Number);if(nums.some(x=>!Number.isInteger(x))||new Set(nums).size!==n)return null;
+ if(nums.every(x=>x>=1&&x<=n))return nums.map(x=>x-1); // מספור מ-1 (כפי שמוצג ל-Gemini)
+ if(nums.every(x=>x>=0&&x<n))return nums;
+ return null;
+}
+async function askArrange(day,wantOrder,wantModes){
+ const places=day.places||[];
  const anchor=(day.anchor||'').trim(),endAnchor=(day.endAnchor||'').trim();
  const segCount=places.length-1+(anchor?1:0)+(endAnchor?1:0);
- const wantOrder=reorder&&places.length>1,wantModes=transport&&segCount>=1;
- if(!wantOrder&&!wantModes)return false;
- const info=places.map((p,i)=>({index:i,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
- const keys=[];if(wantOrder)keys.push('"orderedIndices":[מספרי האינדקס המקוריים]');if(wantModes)keys.push('"modes":["walking","transit","driving"]');
+ const n=places.length;
+ const info=places.map((p,i)=>({"מספר":i+1,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
+ const keys=[];if(wantOrder)keys.push(`"orderedIndices":[${n} מספרים מתוך השדה "מספר", כל אחד פעם אחת]`);if(wantModes)keys.push('"modes":["walking","transit","driving"]');
  const prompt=`אתה מתכנן טיול.${anchor?` נקודת התחלה קבועה של היום: "${anchor}".`:''}${endAnchor?` נקודת סיום קבועה של היום: "${endAnchor}".`:''} נקודות הקצה אינן חלק מרשימת נקודות העניין ואסור לשנות אותן. אין לך כלי מפות או נתוני זמן אמת; אל תמציא מרחקים או זמני נסיעה.
-${wantOrder?'סדר את נקודות העניין בסדר ביקור הגיוני וקרוב גיאוגרפית. כל אינדקס חייב להופיע פעם אחת בלבד.\n':''}${wantModes?`${wantOrder?'לפי הסדר החדש, ':''}המלץ על אמצעי תחבורה אחד לכל מקטע ברצף${anchor?' (מנקודת ההתחלה אל התחנה הראשונה, ':' ('}בין כל שתי תחנות עוקבות${endAnchor?', ומהתחנה האחרונה אל נקודת הסיום':''}). יש בדיוק ${segCount} מקטעים; modes מכיל בדיוק ${segCount} ערכים מתוך walking, transit, driving. זו המלצה כללית.\n`:''}החזר JSON בלבד, ללא Markdown: {${keys.join(',')}}
+${wantOrder?'סדר את נקודות העניין בסדר ביקור הגיוני וקרוב גיאוגרפית. החזר את המספרים (מהשדה "מספר") בסדר החדש, כל מספר פעם אחת בלבד.\n':''}${wantModes?`${wantOrder?'לפי הסדר החדש, ':'לפי הסדר הנתון, '}המלץ על אמצעי תחבורה אחד לכל מקטע ברצף${anchor?' (מנקודת ההתחלה אל התחנה הראשונה, ':' ('}בין כל שתי תחנות עוקבות${endAnchor?', ומהתחנה האחרונה אל נקודת הסיום':''}). יש בדיוק ${segCount} מקטעים; modes מכיל בדיוק ${segCount} ערכים מתוך walking, transit, driving. זו המלצה כללית.\n`:''}החזר JSON בלבד, ללא Markdown: {${keys.join(',')}}
 נקודות העניין:
 ${JSON.stringify(info)}`;
- let order=null,modes=null,lastErr;
+ let lastErr;
  for(let attempt=0;attempt<2;attempt++){
   try{
-   const obj=extractJson(await geminiPaced(prompt+(attempt?'\nהקפד על מבנה תקין ועל מספר הערכים המדויק.':''),{maxTokens:1024,temperature:0.2}));
-   if(wantOrder){const o=obj.orderedIndices;if(!Array.isArray(o)||o.length!==places.length||new Set(o).size!==places.length||o.some(n=>!Number.isInteger(n)||n<0||n>=places.length))throw new Error('סדר לא תקין');order=o}
-   if(wantModes){const m=extractTransportModes(obj);if(m.length!==segCount||!m.every(Boolean))throw new Error('המלצות תחבורה לא תקינות');modes=m}
-   break;
-  }catch(err){lastErr=err;order=null;modes=null;if(isFatalAi(err))throw err}
+   const obj=extractJson(await geminiPaced(prompt+(attempt?'\nהקפד על מבנה תקין ועל מספר הערכים המדויק.':''),{maxTokens:4096,temperature:0.2}));
+   const out={};
+   if(wantOrder){out.order=parseOrder(obj.orderedIndices,n);if(!out.order)throw new Error('סדר לא תקין')}
+   if(wantModes){const m=extractTransportModes(obj);if(m.length!==segCount||!m.every(Boolean))throw new Error('המלצות תחבורה לא תקינות');out.modes=m}
+   return out;
+  }catch(err){lastErr=err;if(isFatalAi(err))throw err}
  }
- if((wantOrder&&!order)||(wantModes&&!modes))throw lastErr||new Error('תשובה לא תקינה');
- if(order)day.places=order.map(i=>places[i]);
- if(modes){
-  const ids=[...(anchor?['anchor']:[]),...day.places.map(p=>p.id),...(endAnchor?['endAnchor']:[])];
-  const rec={};for(let k=0;k<ids.length-1;k++)rec[`${ids[k]}__${ids[k+1]}`]=modes[k];
-  day.segmentRecommendations=rec;day.segmentModes={};
+ throw lastErr||new Error('תשובה לא תקינה');
+}
+function applyModes(day,modes){
+ const anchor=(day.anchor||'').trim(),endAnchor=(day.endAnchor||'').trim();
+ const ids=[...(anchor?['anchor']:[]),...day.places.map(p=>p.id),...(endAnchor?['endAnchor']:[])];
+ const rec={};for(let k=0;k<ids.length-1;k++)rec[`${ids[k]}__${ids[k+1]}`]=modes[k];
+ day.segmentRecommendations=rec;day.segmentModes={};
+}
+async function aiArrangeDay(day,{reorder,transport}){
+ const places=day.places||[];const res={order:false,modes:false,wantOrder:false,wantModes:false};
+ if(!places.length)return res;
+ const anchor=(day.anchor||'').trim(),endAnchor=(day.endAnchor||'').trim();
+ const segCount=places.length-1+(anchor?1:0)+(endAnchor?1:0);
+ res.wantOrder=reorder&&places.length>1;res.wantModes=transport&&segCount>=1;
+ if(!res.wantOrder&&!res.wantModes)return res;
+ const original=places.slice();
+ try{ // קריאה משולבת
+  const o=await askArrange(day,res.wantOrder,res.wantModes);
+  if(o.order)day.places=o.order.map(i=>original[i]);
+  if(o.modes)applyModes(day,o.modes);
+  res.order=res.wantOrder;res.modes=res.wantModes;return res;
+ }catch(err){if(isFatalAi(err))throw err;res.reason=err.message}
+ // ניסיון נפרד לכל חלק
+ if(res.wantOrder){
+  try{const o=await askArrange(day,true,false);day.places=o.order.map(i=>original[i]);res.order=true}
+  catch(err){if(isFatalAi(err))throw err;res.reason=err.message}
  }
- return true;
+ if(res.wantModes){
+  try{const o=await askArrange(day,false,true);applyModes(day,o.modes);res.modes=true}
+  catch(err){if(isFatalAi(err))throw err;res.reason=err.message}
+ }
+ return res;
 }
 function refreshIfVisible(day){const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx)renderDays();scheduleAutoSave(0)}
 async function arrangeDays(days,opts,status){
- let done=0,skipped=0;
+ const r={orderDone:0,modesDone:0,failedDays:0,error:'',reason:''};
  for(let i=0;i<days.length;i++){
   status.textContent=`${opts.reorder?'מסדר לפי אזורים':''}${opts.reorder&&opts.transport?' ומוסיף ':''}${opts.transport?'המלצות תחבורה':''}: יום ${i+1} מתוך ${days.length}…`;
-  try{if(await aiArrangeDay(days[i],opts)){done++;refreshIfVisible(days[i])}}
-  catch(err){if(isFatalAi(err))return {done,skipped,error:String(err.message).slice(0,80)};skipped++}
+  try{
+   const x=await aiArrangeDay(days[i],opts);
+   if(x.order)r.orderDone++;if(x.modes)r.modesDone++;
+   if((x.wantOrder&&!x.order)||(x.wantModes&&!x.modes)){r.failedDays++;r.reason=x.reason||r.reason}
+   if(x.order||x.modes)refreshIfVisible(days[i]);
+  }catch(err){r.error=String(err.message).slice(0,80);return r}
  }
- return {done,skipped,error:''};
+ return r;
 }
 async function buildTripWithAI(){
  const go=$('aiBuildGo'),status=$('aiBuildStatus');
@@ -985,16 +1021,26 @@ async function buildTripWithAI(){
   if(r.error){stopped=true;notes.push(`השלמת כתובות ואתרים הופסקה (${r.error})`)}else notes.push(`הושלמו כתובות ואתרים ל-${r.filled} יעדים`);
  }
  const wantReorder=$('aiReorder').checked,wantTransport=$('aiTransport').checked;
+ let needAttention=stopped;
  if((wantReorder||wantTransport)&&!stopped){
   go.disabled=true;
   const r=await arrangeDays(newDays,{reorder:wantReorder,transport:wantTransport},status);
-  const what=[wantReorder?'סדר לפי אזורים':'',wantTransport?'המלצות תחבורה':''].filter(Boolean).join(' ו');
-  notes.push(r.error?`${what} הופסק (${r.error})`:`${what}: ${r.done} ימים${r.skipped?`, ${r.skipped} נדלגו (תשובה לא תקינה)`:''}`);
+  const parts=[];
+  if(wantReorder)parts.push(`סדר לפי אזורים: ${r.orderDone}/${newDays.length} ימים`);
+  if(wantTransport)parts.push(`המלצות תחבורה: ${r.modesDone}/${newDays.length} ימים`);
+  notes.push(parts.join(' · ')+(r.error?` · הופסק (${r.error})`:''));
+  if(r.error||r.failedDays){needAttention=true;notes.push(r.failedDays?`ב-${r.failedDays} ימים Gemini לא החזיר תשובה תקינה${r.reason?` (${r.reason})`:''} – אפשר להפעיל ידנית בכל יום עם „הצע סדר לפי אזורים” או „המלץ על תחבורה לכל מקטע”`:''); }
  }
  go.disabled=false;
- if(notes.length)status.textContent=baseMsg+' · '+notes.join(' · ');
- if(notes.some(n=>/הופס/.test(n)))toast('חלק מההשלמות הופסקו: '+notes.filter(n=>/הופס/.test(n))[0]);
- toggleAiBuilder(false);
+ const finalMsg=baseMsg+(notes.filter(Boolean).length?' · '+notes.filter(Boolean).join(' · '):'');
+ status.textContent=finalMsg;
+ if(needAttention){
+  toast('הבנייה הסתיימה, אך חלק מההשלמות לא הושלמו – פרטים בפאנל');
+  $('aiBuilder').hidden=false; // משאירים את הפאנל פתוח כדי שההודעה תישאר גלויה
+ }else{
+  toast('הטיול נבנה. '+notes.filter(Boolean).join(' · '));
+  toggleAiBuilder(false);
+ }
  document.querySelector('.day-summary')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
 // משלים כתובת ואתר ליעדים של כל יום בקריאה אחת ליום (פחות בקשות מזיהוי יעד-יעד).
