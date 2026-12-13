@@ -847,17 +847,19 @@ function toggleAiBuilder(force){
   const existing=draftDays.some(dayHasContent);$('aiModeRow').hidden=!existing;
  }
 }
-function cleanAiDay(d,max,sameEnd){
+function cleanAiDay(d,max){
  const places=(Array.isArray(d.places)?d.places:[]).filter(x=>x&&String(x.name||'').trim()).slice(0,max).map(x=>normalizePlace({name:String(x.name).trim(),town:String(x.town||'').trim(),notes:String(x.notes||'').trim(),searchText:String(x.name).trim(),detailsVisible:true}));
- const anchor=String(d.anchor||'').trim();
- return {places,anchor,endAnchor:sameEnd?anchor:''};
+ const sleepAt=String(d.sleepAt||d.anchor||'').trim();
+ const startFrom=String(d.startFrom||'').trim();
+ return {places,startFrom,sleepAt};
 }
-async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastAnchor}){
+async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep}){
  const count=to-from+1;
  const prompt=`אתה מתכנן טיולים מנוסה. בנה מסלול טיול עבור: "${dest}".${prefs?`\nהעדפות המטייל: ${prefs}.`:''}
-הטיול כולו הוא ${total} ימים. כעת בנה את ימים ${from} עד ${to} (${count} ${count===1?'יום':'ימים'}).${lastAnchor?` היום הקודם הסתיים באזור: ${lastAnchor}, והמשך את המסלול באופן הגיוני.`:''}${used.length?`\nיעדים שכבר הופיעו ואין לחזור עליהם: ${used.slice(-60).join(', ')}.`:''}
-לכל יום: בין ${min} ל-${max} יעדים (אתרים, שכונות, חופים, שווקים או מסעדות מוכרים), בסדר ביקור הגיוני וקרובים גיאוגרפית זה לזה כדי למזער נסיעות. אפשר לשנות אזור לינה בין ימים כשהמסלול מתקדם.
-החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"anchor":"עיר או אזור הלינה / נקודת המוצא של היום","places":[{"name":"שם היעד","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
+הטיול כולו הוא ${total} ימים. כעת בנה את ימים ${from} עד ${to} (${count} ${count===1?'יום':'ימים'}).${lastSleep?` הלילה שלפני יום ${from} ישנו ב: ${lastSleep}; המשך את המסלול משם באופן הגיוני.`:''}${used.length?`\nיעדים שכבר הופיעו ואין לחזור עליהם: ${used.slice(-60).join(', ')}.`:''}
+לכל יום: בין ${min} ל-${max} יעדים (אתרים, שכונות, חופים, שווקים או מסעדות מוכרים), בסדר ביקור הגיוני וקרובים גיאוגרפית זה לזה כדי למזער נסיעות.
+לינה: בטיול עירוני (עיר אחת) יש מקום לינה אחד לכל הטיול. בטיול אזורי (כמה ערים או אזורים) החלף אזור לינה רק כשיש הגיון גיאוגרפי ולא בכל יום; ביום מעבר בחר יעדים שנמצאים בדרך אל אזור הלינה החדש. לכל יום ציין startFrom (איפה ישנו בלילה הקודם) ו-sleepAt (איפה ישנים בלילה של אותו יום), כעיר או אזור.
+החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","places":[{"name":"שם היעד","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
 החזר בדיוק ${count} ימים. השתמש בשמות של מקומות אמיתיים ומוכרים בלבד, בעברית. אל תמציא מקומות או כתובות.`;
  let lastErr;
  for(let attempt=0;attempt<2;attempt++){
@@ -869,6 +871,48 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastAnchor})
   }catch(err){lastErr=err;if(/מפתח Gemini|מגבלת הבקשות|דחה את הבקשה/.test(err.message||''))throw err}
  }
  throw lastErr||new Error('לא התקבלה הצעה');
+}
+const isFatalAi=err=>/מפתח Gemini|מגבלת הבקשות|דחה את הבקשה/.test(err?.message||'');
+// מסדר יעדים לפי אזורים ו/או מוסיף המלצות תחבורה ליום אחד, בקריאה אחת (ללא חלונות אישור).
+async function aiArrangeDay(day,{reorder,transport}){
+ const places=day.places||[];if(!places.length)return false;
+ const anchor=(day.anchor||'').trim(),endAnchor=(day.endAnchor||'').trim();
+ const segCount=places.length-1+(anchor?1:0)+(endAnchor?1:0);
+ const wantOrder=reorder&&places.length>1,wantModes=transport&&segCount>=1;
+ if(!wantOrder&&!wantModes)return false;
+ const info=places.map((p,i)=>({index:i,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
+ const keys=[];if(wantOrder)keys.push('"orderedIndices":[מספרי האינדקס המקוריים]');if(wantModes)keys.push('"modes":["walking","transit","driving"]');
+ const prompt=`אתה מתכנן טיול.${anchor?` נקודת התחלה קבועה של היום: "${anchor}".`:''}${endAnchor?` נקודת סיום קבועה של היום: "${endAnchor}".`:''} נקודות הקצה אינן חלק מרשימת נקודות העניין ואסור לשנות אותן. אין לך כלי מפות או נתוני זמן אמת; אל תמציא מרחקים או זמני נסיעה.
+${wantOrder?'סדר את נקודות העניין בסדר ביקור הגיוני וקרוב גיאוגרפית. כל אינדקס חייב להופיע פעם אחת בלבד.\n':''}${wantModes?`${wantOrder?'לפי הסדר החדש, ':''}המלץ על אמצעי תחבורה אחד לכל מקטע ברצף${anchor?' (מנקודת ההתחלה אל התחנה הראשונה, ':' ('}בין כל שתי תחנות עוקבות${endAnchor?', ומהתחנה האחרונה אל נקודת הסיום':''}). יש בדיוק ${segCount} מקטעים; modes מכיל בדיוק ${segCount} ערכים מתוך walking, transit, driving. זו המלצה כללית.\n`:''}החזר JSON בלבד, ללא Markdown: {${keys.join(',')}}
+נקודות העניין:
+${JSON.stringify(info)}`;
+ let order=null,modes=null,lastErr;
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const obj=extractJson(await gemini(prompt+(attempt?'\nהקפד על מבנה תקין ועל מספר הערכים המדויק.':''),{maxTokens:1024,temperature:0.2}));
+   if(wantOrder){const o=obj.orderedIndices;if(!Array.isArray(o)||o.length!==places.length||new Set(o).size!==places.length||o.some(n=>!Number.isInteger(n)||n<0||n>=places.length))throw new Error('סדר לא תקין');order=o}
+   if(wantModes){const m=extractTransportModes(obj);if(m.length!==segCount||!m.every(Boolean))throw new Error('המלצות תחבורה לא תקינות');modes=m}
+   break;
+  }catch(err){lastErr=err;order=null;modes=null;if(isFatalAi(err))throw err}
+ }
+ if((wantOrder&&!order)||(wantModes&&!modes))throw lastErr||new Error('תשובה לא תקינה');
+ if(order)day.places=order.map(i=>places[i]);
+ if(modes){
+  const ids=[...(anchor?['anchor']:[]),...day.places.map(p=>p.id),...(endAnchor?['endAnchor']:[])];
+  const rec={};for(let k=0;k<ids.length-1;k++)rec[`${ids[k]}__${ids[k+1]}`]=modes[k];
+  day.segmentRecommendations=rec;day.segmentModes={};
+ }
+ return true;
+}
+function refreshIfVisible(day){const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx)renderDays();scheduleAutoSave(0)}
+async function arrangeDays(days,opts,status){
+ let done=0,skipped=0;
+ for(let i=0;i<days.length;i++){
+  status.textContent=`${opts.reorder?'מסדר לפי אזורים':''}${opts.reorder&&opts.transport?' ומוסיף ':''}${opts.transport?'המלצות תחבורה':''}: יום ${i+1} מתוך ${days.length}…`;
+  try{if(await aiArrangeDay(days[i],opts)){done++;refreshIfVisible(days[i])}}
+  catch(err){if(isFatalAi(err))return {done,skipped,error:String(err.message).slice(0,80)};skipped++}
+ }
+ return {done,skipped,error:''};
 }
 async function buildTripWithAI(){
  const go=$('aiBuildGo'),status=$('aiBuildStatus');
@@ -888,15 +932,17 @@ async function buildTripWithAI(){
   for(let from=1;from<=total;from+=BATCH){
    const to=Math.min(total,from+BATCH-1);
    status.textContent=`Gemini בונה ימים ${from}–${to} מתוך ${total}…`;
-   const days=await requestAiDays({dest,prefs,total,from,to,min,max,used,lastAnchor:result.length?result[result.length-1].anchor:''});
-   days.slice(0,to-from+1).forEach(d=>{const c=cleanAiDay(d,max,sameEnd);if(c.places.length||c.anchor){result.push(c);c.places.forEach(p=>used.push(p.name))}});
+   const days=await requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep:result.length?result[result.length-1].sleepAt:''});
+   days.slice(0,to-from+1).forEach(d=>{const c=cleanAiDay(d,max);if(c.places.length||c.sleepAt||c.startFrom){result.push(c);c.places.forEach(p=>used.push(p.name))}});
   }
  }catch(err){failed=err}
  go.disabled=false;
  if(!result.length){status.textContent=failed?failed.message:'לא התקבלה הצעה. נסה שוב.';toast(status.textContent);return}
+ // לינה: נקודת ההתחלה של כל יום היא הלינה של הלילה הקודם; נקודת הסיום (אם נבחרה) היא הלינה של אותו ערב.
+ result.forEach((c,i)=>{c.anchor=i===0?(c.startFrom||c.sleepAt):(result[i-1].sleepAt||c.startFrom||c.sleepAt);c.endAnchor=sameEnd?(c.sleepAt||c.anchor):''});
  readInputs();
  if(replace){draftDays.forEach(deleteDayFiles);draftDays=[]}
- else{ // מסירים ימים ריקים לגמרי כדי שלא יישארו "חורים"
+ else{
   while(draftDays.length&&!dayHasContent(draftDays[draftDays.length-1])&&!(draftDays[draftDays.length-1].date))draftDays.pop();
  }
  const newDays=result.map(c=>({id:uid(),date:'',anchor:c.anchor,endAnchor:c.endAnchor,collapsed:true,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},attachments:[],places:c.places}));
@@ -904,17 +950,25 @@ async function buildTripWithAI(){
  if(!$('tripName').value.trim())$('tripName').value=dest;
  openDayIdx=null;applyDates();renderDays();scheduleAutoSave(0);
  const placesCount=result.reduce((n,d)=>n+d.places.length,0);
- status.textContent=failed?`נוצרו ${result.length} מתוך ${total} ימים (${placesCount} יעדים) – ${failed.message}`:`נוצרו ${result.length} ימים ו-${placesCount} יעדים. בדוק את ההצעה ועדכן לפי הצורך.`;
+ const baseMsg=failed?`נוצרו ${result.length} מתוך ${total} ימים (${placesCount} יעדים) – ${failed.message}`:`נוצרו ${result.length} ימים ו-${placesCount} יעדים. בדוק את ההצעה ועדכן לפי הצורך.`;
+ status.textContent=baseMsg;
  toast(failed?'נוצר רק חלק מהטיול – ראה הודעה בפאנל':'הטיול נבנה. בדוק את ההצעה');
- let enrichNote='';const baseMsg=status.textContent;
+ const notes=[];let stopped=false;
  if($('aiEnrich').checked){
   go.disabled=true;
   const r=await enrichDays(newDays,dest,status);
-  go.disabled=false;
-  enrichNote=r.error?` · השלמת כתובות ואתרים הופסקה (${r.error}). אפשר להשלים ידנית עם „זהה מקום עם Gemini”.`:` · הושלמו כתובות ואתרים ל-${r.filled} יעדים.`;
-  status.textContent=baseMsg+enrichNote;
-  if(r.error)toast('השלמת הכתובות הופסקה: '+r.error);
+  if(r.error){stopped=true;notes.push(`השלמת כתובות ואתרים הופסקה (${r.error})`)}else notes.push(`הושלמו כתובות ואתרים ל-${r.filled} יעדים`);
  }
+ const wantReorder=$('aiReorder').checked,wantTransport=$('aiTransport').checked;
+ if((wantReorder||wantTransport)&&!stopped){
+  go.disabled=true;
+  const r=await arrangeDays(newDays,{reorder:wantReorder,transport:wantTransport},status);
+  const what=[wantReorder?'סדר לפי אזורים':'',wantTransport?'המלצות תחבורה':''].filter(Boolean).join(' ו');
+  notes.push(r.error?`${what} הופסק (${r.error})`:`${what}: ${r.done} ימים${r.skipped?`, ${r.skipped} נדלגו (תשובה לא תקינה)`:''}`);
+ }
+ go.disabled=false;
+ if(notes.length)status.textContent=baseMsg+' · '+notes.join(' · ');
+ if(notes.some(n=>/הופס/.test(n)))toast('חלק מההשלמות הופסקו: '+notes.filter(n=>/הופס/.test(n))[0]);
  toggleAiBuilder(false);
  document.querySelector('.day-summary')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
