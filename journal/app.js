@@ -856,7 +856,8 @@ function cleanAiDay(d,max){
  const places=(Array.isArray(d.places)?d.places:[]).filter(x=>x&&String(x.name||'').trim()).slice(0,max).map(x=>normalizePlace({name:String(x.name).trim(),town:String(x.town||'').trim(),notes:String(x.notes||'').trim(),searchText:String(x.name).trim(),detailsVisible:true}));
  const sleepAt=String(d.sleepAt||d.anchor||'').trim();
  const startFrom=String(d.startFrom||'').trim();
- return {places,startFrom,sleepAt};
+ const endAt=String(d.endAt||'').trim();
+ return {places,startFrom,sleepAt,endAt};
 }
 // הגבלת קצב לתהליכי הבנייה: ל-Flash Lite בחשבון חינמי יש כ-15 בקשות לדקה, ולכן ריווח של ~4.3 שניות בין בקשות.
 let lastGeminiAt=0;
@@ -884,7 +885,8 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep}){
 הטיול כולו הוא ${total} ימים. כעת בנה את ימים ${from} עד ${to} (${count} ${count===1?'יום':'ימים'}).${lastSleep?` הלילה שלפני יום ${from} ישנו ב: ${lastSleep}; המשך את המסלול משם באופן הגיוני.`:''}${used.length?`\nיעדים שכבר הופיעו ואין לחזור עליהם: ${used.slice(-60).join(', ')}.`:''}
 לכל יום: בין ${min} ל-${max} יעדים (אתרים, שכונות, חופים, שווקים או מסעדות מוכרים), בסדר ביקור הגיוני וקרובים גיאוגרפית זה לזה כדי למזער נסיעות.
 לינה: בטיול עירוני (עיר אחת) יש מקום לינה אחד לכל הטיול. בטיול אזורי (כמה ערים או אזורים) החלף אזור לינה רק כשיש הגיון גיאוגרפי ולא בכל יום; ביום מעבר בחר יעדים שנמצאים בדרך אל אזור הלינה החדש. לכל יום ציין startFrom (איפה ישנו בלילה הקודם) ו-sleepAt (איפה ישנים בלילה של אותו יום), כעיר או אזור.
-החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","places":[{"name":"שם היעד","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
+אם המטייל ביקש נקודת התחלה או סיום מיוחדת (למשל שדה תעופה ביום הראשון או האחרון), ציין אותה: ביום הראשון ב-startFrom, וביום האחרון בשדה endAt (למשל "שדה התעופה בפאפוס"). בשאר הימים השאר endAt ריק.
+החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","places":[{"name":"שם היעד","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
 החזר בדיוק ${count} ימים. השתמש בשמות של מקומות אמיתיים ומוכרים בלבד, בעברית. אל תמציא מקומות או כתובות.`;
  let lastErr;
  for(let attempt=0;attempt<2;attempt++){
@@ -1000,15 +1002,21 @@ async function buildTripWithAI(){
  go.disabled=false;
  if(!result.length){status.textContent=failed?failed.message:'לא התקבלה הצעה. נסה שוב.';toast(status.textContent);return}
  // לינה: נקודת ההתחלה של כל יום היא הלינה של הלילה הקודם; נקודת הסיום (אם נבחרה) היא הלינה של אותו ערב.
- result.forEach((c,i)=>{c.anchor=i===0?(c.startFrom||c.sleepAt):(result[i-1].sleepAt||c.startFrom||c.sleepAt);c.endAnchor=sameEnd?(c.sleepAt||c.anchor):''});
+ result.forEach((c,i)=>{c.anchor=i===0?(c.startFrom||c.sleepAt):(result[i-1].sleepAt||c.startFrom||c.sleepAt);c.endAnchor=c.endAt?c.endAt:(sameEnd?(c.sleepAt||c.anchor):'')});
  readInputs();
  if(replace){draftDays.forEach(deleteDayFiles);draftDays=[]}
  else{
-  while(draftDays.length&&!dayHasContent(draftDays[draftDays.length-1])&&!(draftDays[draftDays.length-1].date))draftDays.pop();
+  while(draftDays.length&&!dayHasContent(draftDays[draftDays.length-1]))draftDays.pop();
  }
  const newDays=result.map(c=>({id:uid(),date:'',anchor:c.anchor,endAnchor:c.endAnchor,collapsed:true,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},attachments:[],places:c.places}));
  newDays.forEach(d=>draftDays.push(d));
  if(!$('tripName').value.trim())$('tripName').value=dest;
+ {const stamp=new Date().toLocaleDateString('he-IL');
+  const lines=[`✨ בקשת AI (${stamp})`,`יעד/תיאור: ${dest}`,`ימים: ${total} · יעדים ביום: ${min}–${max}`];
+  if(prefs)lines.push(`העדפות: ${prefs}`);
+  if(sameEnd)lines.push('נקודת סיום לכל יום: הלינה של אותו ערב');
+  const nt=$('tripNotes');nt.value=(nt.value.trim()?nt.value.trim()+'\n\n':'')+lines.join('\n');
+  $('tripDetailsFields').hidden=false;$('tripDetailsToggle').textContent='− הסתר פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','true');}
  openDayIdx=null;applyDates();renderDays();scheduleAutoSave(0);
  const placesCount=result.reduce((n,d)=>n+d.places.length,0);
  const baseMsg=failed?`נוצרו ${result.length} מתוך ${total} ימים (${placesCount} יעדים) – ${failed.message}`:`נוצרו ${result.length} ימים ו-${placesCount} יעדים. בדוק את ההצעה ועדכן לפי הצורך.`;
@@ -1022,7 +1030,7 @@ async function buildTripWithAI(){
  }
  const wantReorder=$('aiReorder').checked,wantTransport=$('aiTransport').checked;
  let needAttention=stopped;
- if((wantReorder||wantTransport)&&!stopped){
+ if(wantReorder||wantTransport){
   go.disabled=true;
   const r=await arrangeDays(newDays,{reorder:wantReorder,transport:wantTransport},status);
   const parts=[];

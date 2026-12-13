@@ -237,3 +237,6 @@ body.editing-day #aiBuilder{display:none!important}
 .ai-builder .ai-check span{flex:1;line-height:1.4}
 
 [hidden]{display:none!important}
+
+/* v11.5 טקסט דוגמה בהיר יותר */
+input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
