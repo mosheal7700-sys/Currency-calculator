@@ -856,8 +856,13 @@ function toggleAiBuilder(force){
   const existing=draftDays.some(dayHasContent);$('aiModeRow').hidden=!existing;
  }
 }
+// שם בעברית + שם באנגלית (או בשפה המקומית) בסוגריים, כדי שחיפוש בגוגל יגיע למקום ולאתר שלו
+function composeName(x){
+ const he=String(x.name).trim(),en=String(x.nameEn||'').trim();
+ return en&&en.toLowerCase()!==he.toLowerCase()&&!he.includes(en)?`${he} (${en})`:he;
+}
 function cleanAiDay(d,max){
- const places=(Array.isArray(d.places)?d.places:[]).filter(x=>x&&String(x.name||'').trim()).slice(0,max).map(x=>normalizePlace({name:String(x.name).trim(),town:String(x.town||'').trim(),notes:String(x.notes||'').trim(),searchText:String(x.name).trim(),detailsVisible:true}));
+ const places=(Array.isArray(d.places)?d.places:[]).filter(x=>x&&String(x.name||'').trim()).slice(0,max).map(x=>normalizePlace({name:composeName(x),town:String(x.town||'').trim(),notes:String(x.notes||'').trim(),searchText:String(x.name).trim(),detailsVisible:true}));
  const sleepAt=String(d.sleepAt||d.anchor||'').trim();
  const startFrom=String(d.startFrom||'').trim();
  const endAt=String(d.endAt||'').trim();
@@ -891,7 +896,7 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep}){
 לינה: בטיול עירוני (עיר אחת) יש מקום לינה אחד לכל הטיול. בטיול אזורי (כמה ערים או אזורים) החלף אזור לינה רק כשיש הגיון גיאוגרפי ולא בכל יום; ביום מעבר בחר יעדים שנמצאים בדרך אל אזור הלינה החדש. לכל יום ציין startFrom (איפה ישנו בלילה הקודם) ו-sleepAt (איפה ישנים בלילה של אותו יום), כעיר או אזור.
 אם המטייל ציין מלון או מקום לינה ספציפי, השתמש בשמו המדויק ב-startFrom/sleepAt. נקודות ההתחלה והסיום, שדה התעופה והמלון הם עוגנים ואסור שיופיעו ברשימת places.
 אם המטייל ביקש נקודת התחלה או סיום מיוחדת (למשל שדה תעופה ביום הראשון או האחרון), ציין אותה: ביום הראשון ב-startFrom, וביום האחרון בשדה endAt (למשל "שדה התעופה בפאפוס"). בשאר הימים השאר endAt ריק.
-החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","places":[{"name":"שם היעד","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
+החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","places":[{"name":"שם היעד בעברית","nameEn":"השם הרשמי באנגלית או בשפה המקומית (לצורך חיפוש באינטרנט)","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
 החזר בדיוק ${count} ימים. השתמש בשמות של מקומות אמיתיים ומוכרים בלבד, בעברית. אל תמציא מקומות או כתובות.`;
  let lastErr;
  for(let attempt=0;attempt<2;attempt++){
@@ -1086,8 +1091,8 @@ async function enrichDays(days,dest,status){
  let filled=0;
  for(let i=0;i<days.length;i++){
   const day=days[i];const list=day.places;if(!list.length)continue;
-  status.textContent=`משלים כתובות ואתרים: יום ${i+1} מתוך ${days.length}…`;
-  const prompt=`בטיול ל"${dest}" ביום מסוים מתוכננים היעדים הבאים:\n${list.map((x,k)=>`${k+1}. ${x.name}${x.town?` (${x.town})`:''}`).join('\n')}\nלכל יעד, בסדר הנתון, החזר: address (כתובת רחוב מלאה, רק אם אתה בטוח בה; אחרת מחרוזת ריקה) ו-website (כתובת האתר הרשמי, מתחילה ב-https://, רק אם אתה בטוח בה; אחרת מחרוזת ריקה). אל תמציא כתובות או קישורים.\nהחזר JSON בלבד, ללא Markdown: {"places":[{"address":"","website":""}]} עם בדיוק ${list.length} פריטים.`;
+  status.textContent=`משלים כתובות: יום ${i+1} מתוך ${days.length}…`;
+  const prompt=`בטיול ל"${dest}" ביום מסוים מתוכננים היעדים הבאים:\n${list.map((x,k)=>`${k+1}. ${x.name}${x.town?` (${x.town})`:''}`).join('\n')}\nלכל יעד, בסדר הנתון, החזר: address (כתובת רחוב מלאה, רק אם אתה בטוח בה; אחרת מחרוזת ריקה) אל תמציא כתובות.\nהחזר JSON בלבד, ללא Markdown: {"places":[{"address":""}]} עם בדיוק ${list.length} פריטים.`;
   try{
    const obj=extractJson(await geminiPaced(prompt,{search:true,maxTokens:2048,temperature:0.1}));
    const out=Array.isArray(obj.places)?obj.places:[];
@@ -1111,7 +1116,7 @@ async function findPlace(di,pi){
  const query=(p.searchText||p.name||p.address||'').trim();if(!query){toast('הקלד או אמור תחילה שם מקום או כתובת');return}
  const status=$(`searchStatus${di}-${pi}`);status.textContent='Gemini מזהה את המקום…';
  try{
-  const raw=await gemini(`אתה מסייע בזיהוי מקומות לטיול. זהה את המקום הבא לפי שם החיפוש: "${query}". המשתמש דובר עברית ומחפש בעיקר מקומות בישראל אך ייתכן שגם בעולם. החזר אובייקט JSON בלבד, ללא Markdown, עם השדות: name (השם הרשמי/המוכר של המקום), town (עיר או יישוב), address (כתובת רחוב מלאה רק אם ידועה בביטחון, אחרת מחרוזת ריקה), summary (משפט קצר שמסביר מהו המקום), confidence ("high","medium" או "low"), website (כתובת האתר הרשמי של המקום, מתחילה ב-https://, רק אם אתה בטוח בה; אחרת מחרוזת ריקה. אל תמציא קישור). אל תמציא כתובת, עיר או פרטים. אם יש כמה מקומות אפשריים או שאין זיהוי בטוח, ציין זאת ב-summary והשתמש ב-confidence נמוך. אין צורך בקואורדינטות.`,{search:true});
+  const raw=await gemini(`אתה מסייע בזיהוי מקומות לטיול. זהה את המקום הבא לפי שם החיפוש: "${query}". המשתמש דובר עברית ומחפש בעיקר מקומות בישראל אך ייתכן שגם בעולם. החזר אובייקט JSON בלבד, ללא Markdown, עם השדות: name (השם הרשמי/המוכר של המקום; אם המקום מחוץ לישראל – השם בעברית ואחריו השם באנגלית או בשפה המקומית בסוגריים, למשל: חוף פאפוס (Paphos Beach)), town (עיר או יישוב), address (כתובת רחוב מלאה רק אם ידועה בביטחון, אחרת מחרוזת ריקה), summary (משפט קצר שמסביר מהו המקום), confidence ("high","medium" או "low"), website (כתובת האתר הרשמי של המקום, מתחילה ב-https://, רק אם אתה בטוח בה; אחרת מחרוזת ריקה. אל תמציא קישור). אל תמציא כתובת, עיר או פרטים. אם יש כמה מקומות אפשריים או שאין זיהוי בטוח, ציין זאת ב-summary והשתמש ב-confidence נמוך. אין צורך בקואורדינטות.`,{search:true});
   const obj=extractJson(raw);
   if(obj.name)p.name=String(obj.name);if(safeHttp(obj.website)&&!safeHttp(p.website))p.website=safeHttp(obj.website);if(obj.town)p.town=String(obj.town);if(obj.address)p.address=String(obj.address);
   p.searchText=query;p.detailsVisible=true;p.expanded=true;renderDays();scheduleAutoSave(0);
