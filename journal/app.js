@@ -559,9 +559,45 @@ async function compressToBase64Url(text){
  for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));
  return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 }
+// פתיחת gzip בלי DecompressionStream (אייפון ישן / דפדפנים ישנים): inflate קטן בקוד רגיל
+function gunzipJs(b){
+ let p=10;const fl=b[3];if(b[0]!==31||b[1]!==139)throw new Error('not gzip');
+ if(fl&4)p+=2+b[p]+(b[p+1]<<8);if(fl&8)while(b[p++]);if(fl&16)while(b[p++]);if(fl&2)p+=2;
+ let bp=p*8;const out=[];
+ const bit=()=>{const v=(b[bp>>3]>>(bp&7))&1;bp++;return v};
+ const bits=n=>{let v=0;for(let i=0;i<n;i++)v|=bit()<<i;return v};
+ const build=lens=>{const cnt=new Array(16).fill(0),offs=new Array(16).fill(0),syms=[];lens.forEach(l=>cnt[l]++);cnt[0]=0;for(let i=1;i<16;i++)offs[i]=offs[i-1]+cnt[i-1];lens.forEach((l,i)=>{if(l)syms[offs[l]++]=i});return {cnt,syms}};
+ const dec=t=>{let code=0,first=0,idx=0;for(let l=1;l<16;l++){code|=bit();const c=t.cnt[l];if(code-c<first)return t.syms[idx+(code-first)];idx+=c;first+=c;first<<=1;code<<=1}throw new Error('bad code')};
+ const LB=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258],LE=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+ const DB=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577],DE=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+ const fixedL=[];for(let i=0;i<288;i++)fixedL.push(i<144?8:i<256?9:i<280?7:8);const FL=build(fixedL),FD=build(new Array(30).fill(5));
+ let last;
+ do{
+  last=bit();const type=bits(2);
+  if(type===0){bp=(bp+7)&~7;let q=bp>>3;const len=b[q]|(b[q+1]<<8);q+=4;for(let i=0;i<len;i++)out.push(b[q+i]);bp=(q+len)*8}
+  else{
+   let L=FL,D=FD;
+   if(type===2){
+    const nl=bits(5)+257,nd=bits(5)+1,nc=bits(4)+4,ord=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15],cl=new Array(19).fill(0);
+    for(let i=0;i<nc;i++)cl[ord[i]]=bits(3);
+    const ct=build(cl),lens=[];
+    while(lens.length<nl+nd){const sy=dec(ct);if(sy<16)lens.push(sy);else{let rep,v=0;if(sy===16){v=lens[lens.length-1];rep=3+bits(2)}else if(sy===17)rep=3+bits(3);else rep=11+bits(7);while(rep--)lens.push(v)}}
+    L=build(lens.slice(0,nl));D=build(lens.slice(nl));
+   }
+   for(;;){
+    const sy=dec(L);if(sy<256)out.push(sy);else if(sy===256)break;else{
+     const si=sy-257,len=LB[si]+bits(LE[si]),ds=dec(D),dist=DB[ds]+bits(DE[ds]);
+     for(let i=0;i<len;i++)out.push(out[out.length-dist]);
+    }
+   }
+  }
+ }while(!last);
+ return new Uint8Array(out);
+}
 async function decompressFromBase64Url(s){
  const base=s.replace(/-/g,'+').replace(/_/g,'/'),binary=atob(base+'='.repeat((4-base.length%4)%4));
  const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
+ if(!('DecompressionStream'in window))return new TextDecoder().decode(gunzipJs(bytes));
  return new TextDecoder().decode(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
 function buildTripHtml(t,href){
@@ -613,7 +649,12 @@ p{white-space:pre-wrap}
 <p><strong>תאריכים:</strong> ${esc(dateText(t.start,t.end))}</p>
 ${notes}
 ${tripLinks}
-<p><a class="share" href="${esc(href)}">פתח / ייבא את הטיול באפליקציה</a></p>
+<p><a class="share" href="${esc(href)}" target="_blank" rel="noopener">פתח / ייבא את הטיול באפליקציה</a></p>
+<details class="fallback"><summary>הכפתור לא נפתח? (למשל באייפון)</summary>
+<p>1. לחץ לחיצה ארוכה בתיבה, בחר „בחר הכול” ו„העתק”.<br>2. פתח את Safari או Chrome, הדבק בשורת הכתובת ופתח.</p>
+<textarea readonly rows="3" dir="ltr" onfocus="this.select()" style="width:100%;font-size:14px">${esc(href)}</textarea>
+<p>דרך נוספת: פתח את האפליקציה ← „ייבוא טיול / שחזור גיבוי” ← בחר את קובץ ה-HTML הזה (שמור אותו קודם ב„קבצים”).</p>
+<p><a href="${esc(href.split('#')[0])}">פתח את האפליקציה (בלי הטיול)</a></p></details>
 <p class="muted">הקישור מכיל את נתוני הטיול. פתחו אותו כדי לייבא עותק ליומן באפליקציה, או ייבאו את הקובץ דרך „ייבוא טיול מקובץ”. מפתח Gemini והגדרות אישיות אינם נכללים. קישורים מצורפים נכללים; תמונות ומסמכים שנשמרו במכשיר השולח אינם נכללים.</p>
 </header>
 ${daysHtml||'<p>לא הוגדרו ימים בטיול.</p>'}
@@ -699,7 +740,7 @@ async function handleShareHash(){
   const t=obj.trip;$('sharedNotice').hidden=false;
   $('sharedNotice').innerHTML=`<strong>קיבלת טיול לשיתוף: ${esc(t.name||'טיול ללא שם')}</strong><p>אפשר לייבא עותק של הטיול למכשיר שלך. השינויים שתבצע לא ישפיעו על הטיול המקורי.</p><button id="acceptShared" class="primary">ייבא את הטיול ליומן שלי</button>`;
   $('acceptShared').addEventListener('click',()=>{trips.unshift(normalizeImportedTrip(t));persist();render();$('sharedNotice').hidden=true;history.replaceState(null,'',location.pathname+location.search);toast('הטיול יובא בהצלחה')});
- }catch{$('sharedNotice').hidden=false;$('sharedNotice').textContent='קישור השיתוף אינו תקין או שאינו נתמך.'}
+ }catch(err){console.error(err);$('sharedNotice').hidden=false;$('sharedNotice').textContent=`קישור השיתוף לא נפתח (${String(err&&err.message||err).slice(0,60)}). ייתכן שהקישור נחתך בהעתקה. אפשר לפתוח את קובץ ה-HTML ששותף ולייבא אותו דרך „ייבוא טיול / שחזור גיבוי”.`}
 }
 
 function movePlace(di,pi,delta){
