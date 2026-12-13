@@ -653,6 +653,7 @@ ${tripLinks}
 <details class="fallback"><summary>הכפתור לא נפתח? (למשל באייפון)</summary>
 <p>1. לחץ לחיצה ארוכה בתיבה, בחר „בחר הכול” ו„העתק”.<br>2. פתח את Safari או Chrome, הדבק בשורת הכתובת ופתח.</p>
 <textarea readonly rows="3" dir="ltr" onfocus="this.select()" style="width:100%;font-size:14px">${esc(href)}</textarea>
+<p><button type="button" class="share" style="border:0;font-size:1em;cursor:pointer" onclick="var t=this.parentNode.previousElementSibling,m=this.nextElementSibling;t.focus();t.select();t.setSelectionRange(0,t.value.length);var ok=false;try{ok=document.execCommand('copy')}catch(e){}if(!ok&&navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true}m.textContent=ok?'הקישור הועתק ✓':'לא הצלחתי להעתיק – העתק ידנית מהתיבה';">📋 העתק קישור</button> <span class="muted"></span></p>
 <p>דרך נוספת: פתח את האפליקציה ← „ייבוא טיול / שחזור גיבוי” ← בחר את קובץ ה-HTML הזה (שמור אותו קודם ב„קבצים”).</p>
 <p><a href="${esc(href.split('#')[0])}">פתח את האפליקציה (בלי הטיול)</a></p></details>
 <p class="muted">הקישור מכיל את נתוני הטיול. פתחו אותו כדי לייבא עותק ליומן באפליקציה, או ייבאו את הקובץ דרך „ייבוא טיול מקובץ”. מפתח Gemini והגדרות אישיות אינם נכללים. קישורים מצורפים נכללים; תמונות ומסמכים שנשמרו במכשיר השולח אינם נכללים.</p>
