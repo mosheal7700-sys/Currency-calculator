@@ -493,10 +493,10 @@ function renderPlace(p,di,pi){
      <div class="search-input-row">
       <input data-place-field="name" data-day="${di}" data-place-index="${pi}" value="${esc(p.name)}" placeholder="שם המקום">
       <button type="button" class="mic-button secondary" data-place-google="${di}-${pi}" aria-label="חיפוש בגוגל" title="חיפוש בגוגל">🔎</button>
-      <button type="button" class="mic-button secondary site-btn ${safeHttp(p.website)?'has':''}" data-place-site="${di}-${pi}" aria-label="אתר המקום" title="${safeHttp(p.website)?'פתח את אתר המקום':'אין קישור – הוסף בשדה „אתר המקום”'}">🌐</button>
+      <button type="button" class="mic-button secondary site-btn ${safeHttp(p.website)?'has':''}" data-place-site="${di}-${pi}" aria-label="אתר המקום" title="${safeHttp(p.website)?'פתח את אתר המקום':'אין קישור – לחיצה תחפש אתר רשמי ב-Wikidata'}">🌐</button>
      </div>
     </label>
-    <div class="place-grid"><label>יישוב / עיר<input data-place-field="town" data-day="${di}" data-place-index="${pi}" value="${esc(p.town)}" placeholder="עיר או יישוב"></label><label>אתר המקום (קישור)<input type="url" inputmode="url" dir="ltr" data-place-field="website" data-day="${di}" data-place-index="${pi}" value="${esc(p.website||'')}" placeholder="https://…"></label></div>
+    <div class="place-grid"><label>יישוב / עיר<input data-place-field="town" data-day="${di}" data-place-index="${pi}" value="${esc(p.town)}" placeholder="עיר או יישוב"></label><label>אתר המקום (קישור) <button type="button" class="secondary small" data-paste-site="${di}-${pi}">📋 הדבק</button><input type="url" inputmode="url" dir="ltr" data-place-field="website" data-day="${di}" data-place-index="${pi}" value="${esc(p.website||'')}" placeholder="https://…"></label></div>
     <label>כתובת<input data-place-field="address" data-day="${di}" data-place-index="${pi}" value="${esc(p.address)}" placeholder="כתובת, אם ידועה"></label>
     <label>הערות אישיות לטיול<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2">${esc(p.notes)}</textarea></label>
     <div class="ai-question"><label>שאלה על המקום<div class="search-input-row"><input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב או אמור שאלה"><button type="button" class="mic-button secondary" data-voice-question="${di}-${pi}" aria-label="הכתבת שאלה" title="הכתבת שאלה">🎙️</button></div></label><span class="voice-status" id="questionVoiceStatus${di}-${pi}" aria-live="polite"></span><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
@@ -857,6 +857,26 @@ function toggleAiBuilder(force){
  }
 }
 // שם בעברית + שם באנגלית (או בשפה המקומית) בסוגריים, כדי שחיפוש בגוגל יגיע למקום ולאתר שלו
+// חיפוש אתר רשמי ב-Wikidata (נתונים אמיתיים שנשמרו ע״י אנשים; זמין למקומות מוכרים בלבד)
+async function wikidataSite(place){
+ const full=String(place.name||place.searchText||'').trim();
+ const m=full.match(/\(([^)]+)\)\s*$/);
+ const en=m&&/[A-Za-z]/.test(m[1])?m[1].trim():'';
+ const he=full.replace(/\([^)]*\)\s*$/,'').trim();
+ const tries=[];if(en)tries.push([en,'en']);if(he)tries.push([he,'he']);
+ const api=(q)=>fetch('https://www.wikidata.org/w/api.php?origin=*&format=json&'+q).then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json()});
+ for(const [term,lang] of tries){
+  const found=await api(`action=wbsearchentities&type=item&limit=5&language=${lang}&uselang=${lang}&search=${encodeURIComponent(term)}`);
+  const ids=(found.search||[]).map(x=>x.id);if(!ids.length)continue;
+  const ents=await api(`action=wbgetentities&props=claims&ids=${ids.join('|')}`);
+  for(const id of ids){
+   const c=ents.entities?.[id]?.claims?.P856;
+   const url=c&&c[0]?.mainsnak?.datavalue?.value;
+   if(safeHttp(url))return safeHttp(url);
+  }
+ }
+ return '';
+}
 function composeName(x){
  const he=String(x.name).trim(),en=String(x.nameEn||'').trim();
  return en&&en.toLowerCase()!==he.toLowerCase()&&!he.includes(en)?`${he} (${en})`:he;
@@ -1207,7 +1227,21 @@ $('days').addEventListener('click',e=>{
  const sBtn=e.target.closest('[data-place-site]');
  if(sBtn){readInputs();const [d,pp]=sBtn.dataset.placeSite.split('-').map(Number);const pl=draftDays[d]?.places[pp];const u=safeHttp(pl&&pl.website);
   if(u)window.open(u,'_blank','noopener');
-  else{toast('אין קישור לאתר. הדבק קישור בשדה „אתר המקום” או לחץ „זהה מקום עם Gemini”.');sBtn.closest('.place-editor')?.querySelector('[data-place-field="website"]')?.focus()}
+  else{
+   const field=sBtn.closest('.place-editor')?.querySelector('[data-place-field="website"]');
+   toast('מחפש אתר רשמי ב-Wikidata…');
+   wikidataSite(pl).then(found=>{
+    if(found){pl.website=found;renderDays();scheduleAutoSave(0);toast('נמצא אתר רשמי – נשמר בנקודת העניין. לחץ שוב על 🌐 לפתיחה');}
+    else{toast('לא נמצא אתר אוטומטית. לחץ 🔎, העתק את הקישור מכרטיס האתר בגוגל והדבק בעזרת „📋 הדבק”');field?.focus()}
+   }).catch(()=>{toast('החיפוש האוטומטי לא זמין כרגע. הדבק קישור ידנית');field?.focus()});
+  }
+  return}
+ const pasteBtn=e.target.closest('[data-paste-site]');
+ if(pasteBtn){const [d,pp]=pasteBtn.dataset.pasteSite.split('-').map(Number);const pl=draftDays[d]?.places[pp];
+  (navigator.clipboard?.readText?navigator.clipboard.readText():Promise.reject()).then(t=>{const u=safeHttp(String(t).trim());
+   if(!u){toast('בלוח אין קישור תקין. העתק קישור שמתחיל ב-https://');return}
+   readInputs();if(pl){pl.website=u;renderDays();scheduleAutoSave(0);toast('הקישור הודבק')}
+  }).catch(()=>toast('אין הרשאת הדבקה. הדבק ידנית בשדה'));
   return}
  const attTog=e.target.closest('[data-att-toggle]');if(attTog){readInputs();const sc=attTog.dataset.attToggle;if(attOpen.has(sc))attOpen.delete(sc);else attOpen.add(sc);renderDays();return}
  const attDel=e.target.closest('[data-att-del]');
