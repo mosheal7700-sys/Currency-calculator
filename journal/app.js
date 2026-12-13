@@ -822,7 +822,12 @@ async function gemini(prompt,opts={}){
  if(!response.ok){
   const msg=data?.error?.message||`HTTP ${response.status}`;
   if(response.status===400||response.status===403)throw new Error('Gemini דחה את הבקשה או את המפתח. בדוק שהמפתח תקין ושיש הרשאה לשימוש ב-Gemini API.');
-  if(response.status===429)throw new Error('הגעת למגבלת הבקשות של Gemini. נסה שוב מאוחר יותר.');
+  if(response.status===429){
+   const e=new Error('הגעת למגבלת הבקשות של Gemini. נסה שוב מאוחר יותר.');e.rateLimited=true;
+   const rd=(data?.error?.details||[]).find(d=>String(d['@type']||'').includes('RetryInfo'))?.retryDelay;
+   const sec=parseFloat(rd);if(sec>0)e.retryAfterMs=Math.round(sec*1000);
+   throw e;
+  }
   throw new Error(`שגיאת Gemini: ${msg}`);
  }
  const text=(data.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('\n').trim();
@@ -853,6 +858,26 @@ function cleanAiDay(d,max){
  const startFrom=String(d.startFrom||'').trim();
  return {places,startFrom,sleepAt};
 }
+// הגבלת קצב לתהליכי הבנייה: ל-Flash Lite בחשבון חינמי יש כ-15 בקשות לדקה, ולכן ריווח של ~4.3 שניות בין בקשות.
+let lastGeminiAt=0;
+const AI_MIN_GAP=Number(localStorage.getItem('travelJournalAiGapMs'))||4300;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function geminiPaced(prompt,opts={}){
+ const wait=lastGeminiAt+AI_MIN_GAP-Date.now();if(wait>0)await sleep(wait);
+ for(let attempt=0;;attempt++){
+  lastGeminiAt=Date.now();
+  try{return await gemini(prompt,opts)}
+  catch(err){
+   if(err.rateLimited&&attempt===0){
+    const ms=Math.min(err.retryAfterMs?err.retryAfterMs+1000:30000,65000);
+    const el=$('aiBuildStatus'),prev=el.textContent;
+    el.textContent=`הגעת למכסת הדקה של Gemini – ממתין ${Math.round(ms/1000)} שניות וממשיך…`;
+    await sleep(ms);el.textContent=prev;continue;
+   }
+   throw err;
+  }
+ }
+}
 async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep}){
  const count=to-from+1;
  const prompt=`אתה מתכנן טיולים מנוסה. בנה מסלול טיול עבור: "${dest}".${prefs?`\nהעדפות המטייל: ${prefs}.`:''}
@@ -864,7 +889,7 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep}){
  let lastErr;
  for(let attempt=0;attempt<2;attempt++){
   try{
-   const raw=await gemini(prompt,{maxTokens:8192,temperature:0.5});
+   const raw=await geminiPaced(prompt,{maxTokens:8192,temperature:0.5});
    const obj=extractJson(raw);
    if(!Array.isArray(obj.days)||!obj.days.length)throw new Error('התשובה לא כללה ימים');
    return obj.days;
@@ -889,7 +914,7 @@ ${JSON.stringify(info)}`;
  let order=null,modes=null,lastErr;
  for(let attempt=0;attempt<2;attempt++){
   try{
-   const obj=extractJson(await gemini(prompt+(attempt?'\nהקפד על מבנה תקין ועל מספר הערכים המדויק.':''),{maxTokens:1024,temperature:0.2}));
+   const obj=extractJson(await geminiPaced(prompt+(attempt?'\nהקפד על מבנה תקין ועל מספר הערכים המדויק.':''),{maxTokens:1024,temperature:0.2}));
    if(wantOrder){const o=obj.orderedIndices;if(!Array.isArray(o)||o.length!==places.length||new Set(o).size!==places.length||o.some(n=>!Number.isInteger(n)||n<0||n>=places.length))throw new Error('סדר לא תקין');order=o}
    if(wantModes){const m=extractTransportModes(obj);if(m.length!==segCount||!m.every(Boolean))throw new Error('המלצות תחבורה לא תקינות');modes=m}
    break;
@@ -980,7 +1005,7 @@ async function enrichDays(days,dest,status){
   status.textContent=`משלים כתובות ואתרים: יום ${i+1} מתוך ${days.length}…`;
   const prompt=`בטיול ל"${dest}" ביום מסוים מתוכננים היעדים הבאים:\n${list.map((x,k)=>`${k+1}. ${x.name}${x.town?` (${x.town})`:''}`).join('\n')}\nלכל יעד, בסדר הנתון, החזר: address (כתובת רחוב מלאה, רק אם אתה בטוח בה; אחרת מחרוזת ריקה) ו-website (כתובת האתר הרשמי, מתחילה ב-https://, רק אם אתה בטוח בה; אחרת מחרוזת ריקה). אל תמציא כתובות או קישורים.\nהחזר JSON בלבד, ללא Markdown: {"places":[{"address":"","website":""}]} עם בדיוק ${list.length} פריטים.`;
   try{
-   const obj=extractJson(await gemini(prompt,{search:true,maxTokens:2048,temperature:0.1}));
+   const obj=extractJson(await geminiPaced(prompt,{search:true,maxTokens:2048,temperature:0.1}));
    const out=Array.isArray(obj.places)?obj.places:[];
    if(out.length===list.length)list.forEach((x,k)=>{
     const a=String(out[k]?.address||'').trim(),w=safeHttp(out[k]?.website);
