@@ -82,7 +82,12 @@ function closeEditor(){
 }
 function mapsQuery(p){
  if(!p.detailsVisible)return (p.searchText||'').trim();
- return (p.address||[p.name,p.town].filter(Boolean).join(', ')||p.searchText||'').trim();
+ // שם המקום (באנגלית אם יש) + הכתובת או היישוב, כדי שגוגל מפות לא ינחש מקום אחר עם שם דומה
+ const full=String(p.name||'').trim(),m=full.match(/\(([^)]*[A-Za-z][^)]*)\)\s*$/);
+ const nm=(m?m[1]:full).trim(),addr=String(p.address||'').trim(),town=String(p.town||'').trim();
+ const norm=x=>x.toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+ if(nm&&(addr||town)){const ctx=addr||town;return (norm(ctx).includes(norm(nm))?ctx:`${nm}, ${ctx}`).trim()}
+ return (addr||[p.name,p.town].filter(Boolean).join(', ')||p.searchText||'').trim();
 }
 function navLinks(p){
  const q=mapsQuery(p);if(!q)return '';
@@ -241,6 +246,14 @@ function dayItems(day){
  const places=day.places||[];const a=(day.anchor||'').trim(),e=(day.endAnchor||'').trim();
  return [{id:'anchor',label:a,short:a},...places.map(p=>({id:p.id,label:stopLabel(p),short:p.name||p.searchText||p.address||''})),{id:'endAnchor',label:e,short:e}];
 }
+// מקטעי שייט רצופים הם הפלגה אחת: מחזירים את מיקום המקטע בתוך הרצף
+function boatRun(day,a,b){
+ const items=dayItems(day),rec=(day.segmentRecommendations||{});
+ const isBoat=k=>items[k]&&items[k+1]&&rec[`${items[k].id}__${items[k+1].id}`]==='boat';
+ const i=items.findIndex(x=>x.id===a.id);if(i<0||!isBoat(i))return null;
+ let s0=i,e0=i;while(isBoat(s0-1))s0--;while(isBoat(e0+1))e0++;
+ return {pos:i-s0+1,total:e0-s0+1};
+}
 function segmentHtml(day,a,b){
  const from=a.label,to=b.label;if(!from||!to)return '';
  const enabled=day.transportModes||{walking:true,driving:true,transit:true};
@@ -253,9 +266,13 @@ function segmentHtml(day,a,b){
  const alt=recOff?(fallbackOrder[rec]||[]).find(m=>enabled[m]!==false):'';
  const buttons=shown.map(m=>{
   const isRec=rec===m,isAlt=alt===m;
-  return `<a class="route-mode full-route-mode seg-mode ${isRec?'recommended':''} ${isAlt?'alt-recommended':''}" target="_blank" rel="noopener" href="${esc(routeUrl({from,to},m))}"><span>${names[m]}</span>${isRec?'<span class="route-ai-mark">✨ המלצת AI</span>':''}${isAlt?'<span class="route-ai-mark alt">חלופה מומלצת</span>':''}</a>`;
+  const run=m==='boat'?boatRun(day,a,b):null;
+  const label=run&&run.total>1?`⛴️ שייט ${run.pos}/${run.total}`:names[m];
+  return `<a class="route-mode full-route-mode seg-mode ${isRec?'recommended':''} ${isAlt?'alt-recommended':''} ${m==='boat'?'boat-tile':''}" target="_blank" rel="noopener" href="${esc(routeUrl({from,to},m))}"><span>${label}</span>${isRec?'<span class="route-ai-mark">✨ המלצת AI</span>':''}${isAlt?'<span class="route-ai-mark alt">חלופה מומלצת</span>':''}</a>`;
  }).join('');
- const note=recOff?`<div class="segment-note">המלצת AI: ${names[rec]} (אמצעי זה אינו מסומן)${alt?` · החלופה המומלצת: ${names[alt]}`:''}</div>`:'';
+ const run0=rec==='boat'?boatRun(day,a,b):null;
+ const boatNote=run0&&run0.total>1?`<div class="segment-note boat-note">${run0.total} המקטעים הרצופים האלה הם שייט אחד באותה סירה – אין צורך בנסיעה בין התחנות.</div>`:'';
+ const note=boatNote+(recOff?`<div class="segment-note">המלצת AI: ${names[rec]} (אמצעי זה אינו מסומן)${alt?` · החלופה המומלצת: ${names[alt]}`:''}</div>`:'');
  return `<div class="segment-title">מקטע: ${esc(a.short||a.label)} ← ${esc(b.short||b.label)}</div>${shown.length?`<div class="route-mode-buttons">${buttons}</div>`:'<div class="segment-note">סמן לפחות אמצעי תחבורה אחד כדי להציג מסלול</div>'}${note}`;
 }
 function refreshSegments(di){

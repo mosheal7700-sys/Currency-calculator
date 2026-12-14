@@ -251,3 +251,8 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .cs-box h3{margin:0 0 10px;font-size:1.05rem}
 .cs-body{flex:1;overflow-y:auto;white-space:pre-wrap;font:inherit;line-height:1.6;margin:0 0 12px;padding:10px;background:#f2f5fa;border-radius:10px;-webkit-overflow-scrolling:touch}
 .cs-actions{display:flex;gap:10px;justify-content:flex-start}
+
+/* v11.21 אריח שייט בצבע כחול + הפלגה רציפה */
+.route-mode.recommended.boat-tile{background:#dcefff!important;border:2px solid #1565a8!important;outline:2px solid #b3d6f2;color:#0b3f6e!important;box-shadow:0 0 0 2px #1565a822!important}
+.boat-tile .route-ai-mark{background:#bfe0fa;color:#0b3f6e;border:1px solid #1565a8}
+.boat-note{background:#eaf5ff;border:1px solid #9fc8ea;color:#0b3f6e;border-radius:8px;padding:6px 8px}
