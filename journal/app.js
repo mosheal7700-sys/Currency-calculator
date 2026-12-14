@@ -491,7 +491,7 @@ function renderPlace(p,di,pi){
  const title=p.name||p.searchText||p.address||`מיקום ${pi+1} – טרם הוגדר`;
  return `<article class="place ${open?'expanded':'collapsed'}" data-place="${di}-${pi}">
   <div class="place-collapsed-head">
-   <button type="button" class="place-title" data-toggle-place="${di}-${pi}" aria-expanded="${open}">${esc(title)}${(p.attachments||[]).length?` · 📎 ${p.attachments.length}`:''}</button>
+   <button type="button" class="place-title" data-toggle-place="${di}-${pi}" aria-expanded="${open}">${esc(title)}${(p.attachments||[]).length?` · 📎 ${p.attachments.length}`:''}${(!p.address&&!p.town&&(p.name||p.searchText))?' · ⚠️':''}</button>
    <div class="place-order-actions">
     <button type="button" class="secondary" data-move-up="${di}-${pi}" aria-label="הזז למעלה" title="הזז למעלה" ${pi===0?'disabled':''}>↑</button>
     <button type="button" class="secondary" data-move-down="${di}-${pi}" aria-label="הזז למטה" title="הזז למטה" ${pi===(draftDays[di].places.length-1)?'disabled':''}>↓</button>
@@ -516,7 +516,7 @@ function renderPlace(p,di,pi){
      </div>
     </label>
     <div class="place-grid"><label>יישוב / עיר<input data-place-field="town" data-day="${di}" data-place-index="${pi}" value="${esc(p.town)}" placeholder="עיר או יישוב"></label><label>אתר המקום (קישור) <button type="button" class="secondary small" data-paste-site="${di}-${pi}">📋 הדבק</button><input type="url" inputmode="url" dir="ltr" data-place-field="website" data-day="${di}" data-place-index="${pi}" value="${esc(p.website||'')}" placeholder="https://…"></label></div>
-    <label>כתובת<input data-place-field="address" data-day="${di}" data-place-index="${pi}" value="${esc(p.address)}" placeholder="כתובת, אם ידועה"></label>
+    <label>כתובת${p.addressApprox?' (משוערת – אזור, לא כתובת רחוב)':''}<input data-place-field="address" data-day="${di}" data-place-index="${pi}" value="${esc(p.address)}" placeholder="כתובת, אם ידועה"></label>
     <label>הערות אישיות לטיול<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2">${esc(p.notes)}</textarea></label>
     <div class="ai-question"><label>שאלה על המקום<div class="search-input-row"><input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב או אמור שאלה"><button type="button" class="mic-button secondary" data-voice-question="${di}-${pi}" aria-label="הכתבת שאלה" title="הכתבת שאלה">🎙️</button></div></label><span class="voice-status" id="questionVoiceStatus${di}-${pi}" aria-live="polite"></span><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
     <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?esc(p.aiAnswer):''}</div>
@@ -529,7 +529,7 @@ function renderPlace(p,di,pi){
 function readInputs(){
  document.querySelectorAll('[data-place-field]').forEach(el=>{
   const d=Number(el.dataset.day),p=Number(el.dataset.placeIndex);
-  if(draftDays[d]?.places[p])draftDays[d].places[p][el.dataset.placeField]=el.value;
+  if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;if(el.dataset.placeField==='address')draftDays[d].places[p].addressApprox=false}
  });
  document.querySelectorAll('[data-day-date]').forEach(el=>{const d=Number(el.dataset.dayDate);if(draftDays[d])draftDays[d].date=el.value});
  document.querySelectorAll('[data-day-anchor]').forEach(el=>{const d=Number(el.dataset.dayAnchor);if(draftDays[d])draftDays[d].anchor=el.value});
@@ -980,7 +980,7 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep,pr
 לינה: בטיול עירוני (עיר אחת) יש מקום לינה אחד לכל הטיול. בטיול אזורי (כמה ערים או אזורים) החלף אזור לינה רק כשיש הגיון גיאוגרפי ולא בכל יום; ביום מעבר בחר יעדים שנמצאים בדרך אל אזור הלינה החדש. לכל יום ציין startFrom (איפה ישנו בלילה הקודם) ו-sleepAt (איפה ישנים בלילה של אותו יום), כעיר או אזור.
 אם המטייל ציין מלון או מקום לינה ספציפי, השתמש בשמו המדויק ב-startFrom/sleepAt. נקודות ההתחלה והסיום, שדה התעופה והמלון הם עוגנים ואסור שיופיעו ברשימת places.
 אם המטייל ביקש נקודת התחלה או סיום מיוחדת (למשל שדה תעופה ביום הראשון או האחרון), ציין אותה: ביום הראשון ב-startFrom, וביום האחרון בשדה endAt (למשל "שדה התעופה בפאפוס"). בשאר הימים השאר endAt ריק.
-החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","places":[{"name":"שם היעד בעברית","nameEn":"השם הרשמי באנגלית או בשפה המקומית (לצורך חיפוש באינטרנט)","town":"עיר או יישוב","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
+החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","places":[{"name":"שם היעד בעברית","nameEn":"השם הרשמי באנגלית או בשפה המקומית (לצורך חיפוש באינטרנט)","town":"אזור, מחוז ומדינה באנגלית, למשל Ha Long Bay, Quang Ninh, Vietnam","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
 החזר בדיוק ${count} ימים. השתמש בשמות של מקומות אמיתיים ומוכרים בלבד, בעברית. אל תמציא מקומות או כתובות.`;
  let lastErr;
  for(let attempt=0;attempt<2;attempt++){
@@ -1195,13 +1195,13 @@ async function enrichDays(days,dest,status){
  for(let i=0;i<days.length;i++){
   const day=days[i];const list=day.places;if(!list.length)continue;
   status.textContent=`משלים כתובות: יום ${i+1} מתוך ${days.length}…`;
-  const prompt=`בטיול ל"${dest}" ביום מסוים מתוכננים היעדים הבאים:\n${list.map((x,k)=>`${k+1}. ${x.name}${x.town?` (${x.town})`:''}`).join('\n')}\nלכל יעד, בסדר הנתון, החזר: address (כתובת רחוב מלאה, רק אם אתה בטוח בה; אחרת מחרוזת ריקה) אל תמציא כתובות.\nהחזר JSON בלבד, ללא Markdown: {"places":[{"address":""}]} עם בדיוק ${list.length} פריטים.`;
+  const prompt=`בטיול ל"${dest}" ביום מסוים מתוכננים היעדים הבאים:\n${list.map((x,k)=>`${k+1}. ${x.name}${x.town?` (${x.town})`:''}`).join('\n')}\nלכל יעד, בסדר הנתון, החזר: address (כתובת הרחוב המלאה אם היא ידועה, באנגלית ובפורמט \"שם המקום, רחוב, אזור, מדינה\"; אם אין למקום כתובת רחוב או שאינך בטוח בה, החזר את המיקום הטוב ביותר שאתה מכיר: רחוב סמוך, אגם, שכונה או אזור, למשל \"Hoan Kiem Lake, Hoan Kiem, Hanoi, Vietnam\"; מחרוזת ריקה רק אם אין לך מושג) ו-exact (true רק אם זו כתובת רחוב מדויקת, אחרת false) אל תמציא כתובות.\nהחזר JSON בלבד, ללא Markdown: {"places":[{"address":"","exact":false}]} עם בדיוק ${list.length} פריטים.`;
   try{
    const obj=extractJson(await geminiPaced(prompt,{search:true,maxTokens:2048,temperature:0.1}));
    const out=Array.isArray(obj.places)?obj.places:[];
    if(out.length===list.length)list.forEach((x,k)=>{
     const a=String(out[k]?.address||'').trim(),w=safeHttp(out[k]?.website);
-    if(a&&!x.address){x.address=a;filled++}
+    if(a&&!x.address){x.address=a;filled++;if(out[k]?.exact!==true)x.addressApprox=true}
     if(w&&!x.website){try{x.website=new URL(w).origin}catch{x.website=w}} // רק דומיין ראשי: קישורי עומק שהמודל מנחש נוטים לא להיפתח
    });
   }catch(err){
@@ -1296,7 +1296,7 @@ async function findPlace(di,pi){
  const query=(p.searchText||p.name||p.address||'').trim();if(!query){toast('הקלד או אמור תחילה שם מקום או כתובת');return}
  const status=$(`searchStatus${di}-${pi}`);status.textContent='Gemini מזהה את המקום…';
  try{
-  const raw=await gemini(`אתה מסייע בזיהוי מקומות לטיול. זהה את המקום הבא לפי שם החיפוש: "${query}". המשתמש דובר עברית ומחפש בעיקר מקומות בישראל אך ייתכן שגם בעולם. החזר אובייקט JSON בלבד, ללא Markdown, עם השדות: name (השם הרשמי/המוכר של המקום; אם המקום מחוץ לישראל – השם בעברית ואחריו השם באנגלית או בשפה המקומית בסוגריים, למשל: חוף פאפוס (Paphos Beach)), town (עיר או יישוב), address (כתובת רחוב מלאה רק אם ידועה בביטחון, אחרת מחרוזת ריקה), summary (משפט קצר שמסביר מהו המקום), confidence ("high","medium" או "low"), website (כתובת האתר הרשמי של המקום, מתחילה ב-https://, רק אם אתה בטוח בה; אחרת מחרוזת ריקה. אל תמציא קישור). אל תמציא כתובת, עיר או פרטים. אם יש כמה מקומות אפשריים או שאין זיהוי בטוח, ציין זאת ב-summary והשתמש ב-confidence נמוך. אין צורך בקואורדינטות.`,{search:true});
+  const raw=await gemini(`אתה מסייע בזיהוי מקומות לטיול. זהה את המקום הבא לפי שם החיפוש: "${query}". המשתמש דובר עברית ומחפש בעיקר מקומות בישראל אך ייתכן שגם בעולם. החזר אובייקט JSON בלבד, ללא Markdown, עם השדות: name (השם הרשמי/המוכר של המקום; אם המקום מחוץ לישראל – השם בעברית ואחריו השם באנגלית או בשפה המקומית בסוגריים, למשל: חוף פאפוס (Paphos Beach)), town (עיר או יישוב), address (כתובת הרחוב המלאה אם ידועה; אם אין למקום כתובת רחוב, החזר את המיקום הטוב ביותר שאתה מכיר: רחוב סמוך, אגם, שכונה או אזור, באנגלית, למשל Hoan Kiem Lake, Hoan Kiem, Hanoi, Vietnam; ריק רק אם אין לך מושג), summary (משפט קצר שמסביר מהו המקום), confidence ("high","medium" או "low"), website (כתובת האתר הרשמי של המקום, מתחילה ב-https://, רק אם אתה בטוח בה; אחרת מחרוזת ריקה. אל תמציא קישור). אל תמציא פרטים. אם יש כמה מקומות אפשריים או שאין זיהוי בטוח, ציין זאת ב-summary והשתמש ב-confidence נמוך. אין צורך בקואורדינטות.`,{search:true});
   const obj=extractJson(raw);
   if(obj.name)p.name=String(obj.name);if(safeHttp(obj.website)&&!safeHttp(p.website))p.website=safeHttp(obj.website);if(obj.town)p.town=String(obj.town);if(obj.address)p.address=String(obj.address);
   p.searchText=query;p.detailsVisible=true;p.expanded=true;renderDays();scheduleAutoSave(0);
@@ -1370,7 +1370,7 @@ $('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editing
 $('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays})});
 $('days').addEventListener('input',e=>{
  const el=e.target;
- if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;const field=el.dataset.placeField;if(field==='website'){const b=el.closest('.place-editor')?.querySelector('[data-place-site]');if(b){const ok=!!safeHttp(el.value);b.classList.toggle('has',ok);b.title=ok?'פתח את אתר המקום':'אין קישור – הוסף בשדה „אתר המקום”'}}if(['searchText','name','town','address'].includes(field)){const card=el.closest('.place-editor');const links=card?.querySelector('.place-links');if(links)links.innerHTML=navLinks(draftDays[d].places[p]);const title=el.closest('.place')?.querySelector('.place-title');if(title&&(!draftDays[d].places[p].detailsVisible||field==='name'))title.textContent=draftDays[d].places[p].name||draftDays[d].places[p].searchText||`מיקום ${p+1} – טרם הוגדר`;refreshSegments(d);}}}
+ if(el.dataset.placeField){const d=+el.dataset.day,p=+el.dataset.placeIndex;if(draftDays[d]?.places[p]){draftDays[d].places[p][el.dataset.placeField]=el.value;if(el.dataset.placeField==='address')draftDays[d].places[p].addressApprox=false;const field=el.dataset.placeField;if(field==='website'){const b=el.closest('.place-editor')?.querySelector('[data-place-site]');if(b){const ok=!!safeHttp(el.value);b.classList.toggle('has',ok);b.title=ok?'פתח את אתר המקום':'אין קישור – הוסף בשדה „אתר המקום”'}}if(['searchText','name','town','address'].includes(field)){const card=el.closest('.place-editor');const links=card?.querySelector('.place-links');if(links)links.innerHTML=navLinks(draftDays[d].places[p]);const title=el.closest('.place')?.querySelector('.place-title');if(title&&(!draftDays[d].places[p].detailsVisible||field==='name'))title.textContent=draftDays[d].places[p].name||draftDays[d].places[p].searchText||`מיקום ${p+1} – טרם הוגדר`;refreshSegments(d);}}}
  if(el.dataset.dayDate!==undefined){const d=+el.dataset.dayDate;if(draftDays[d]){draftDays[d].date=el.value;if(d===0){$('tripStart').value=el.value;applyDates()}}}
  if(el.dataset.dayAnchor!==undefined){const d=+el.dataset.dayAnchor;if(draftDays[d]){draftDays[d].anchor=el.value;refreshSegments(d)}}
  if(el.dataset.dayEndAnchor!==undefined){const d=+el.dataset.dayEndAnchor;if(draftDays[d]){draftDays[d].endAnchor=el.value;refreshSegments(d)}}
