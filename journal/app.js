@@ -1192,6 +1192,17 @@ async function enrichDays(days,dest,status){
  }
  return {filled,error:''};
 }
+// חלון אישור משלנו עם גלילה: confirm של הדפדפן חותך טקסט ארוך
+function confirmScroll(title,body,okText='אישור'){
+ return new Promise(res=>{
+  const ov=document.createElement('div');ov.className='cs-overlay';
+  ov.innerHTML=`<div class="cs-box" role="dialog" aria-modal="true"><h3></h3><pre class="cs-body"></pre><div class="cs-actions"><button type="button" class="primary" data-ok></button><button type="button" class="secondary" data-no>ביטול</button></div></div>`;
+  ov.querySelector('h3').textContent=title;ov.querySelector('.cs-body').textContent=body;ov.querySelector('[data-ok]').textContent=okText;
+  const done=v=>{ov.remove();res(v)};
+  ov.querySelector('[data-ok]').onclick=()=>done(true);ov.querySelector('[data-no]').onclick=()=>done(false);
+  document.body.appendChild(ov);
+ });
+}
 async function reorganizeTrip(){
  readInputs();
  const days=draftDays.filter(dayHasContent);const N=days.length;
@@ -1240,7 +1251,7 @@ async function reorganizeTrip(){
   const preview=newPlaces.map((d,i)=>`יום ${i+1}${d.sleepAt?` (לינה: ${d.sleepAt})`:''}: ${[...d.list.map(p=>short(p.name||p.searchText)),...d.adds.map(p=>'חדש: '+short(p.name))].join(', ')}`).join('\n');
   const totalPlaces=newPlaces.reduce((n,d)=>n+d.list.length+d.adds.length,0);
   aiBar(false);
-  if(!confirm(`ארגון מחדש של כל ${N} ימי הטיול (${totalPlaces} מקומות):\n\n${preview}${removedNames.length?`\n\nיוסרו ככפולים: ${removedNames.join(', ')}`:''}\n\nלהחיל? (קבצים מצורפים נשארים עם המקומות. המלצות התחבורה יחושבו מחדש)`)){status.textContent='הארגון מחדש בוטל.';return}
+  if(!(await confirmScroll(`ארגון מחדש של כל ${N} ימי הטיול (${totalPlaces} מקומות)`,`${preview}${removedNames.length?`\n\nיוסרו ככפולים: ${removedNames.join(', ')}`:''}\n\nקבצים מצורפים נשארים עם המקומות. המלצות התחבורה יחושבו מחדש.`,'החל ארגון מחדש'))){status.textContent='הארגון מחדש בוטל.';return}
   days.forEach((d,i)=>{
    if(d!==days[0])d.anchor=newPlaces[i-1].sleepAt||d.anchor;
    d.endAnchor=i===N-1?d.endAnchor:(newPlaces[i].sleepAt||d.endAnchor);
@@ -1248,10 +1259,10 @@ async function reorganizeTrip(){
   });
   deleteFilesOf(flat.filter((_,i)=>obj.removed.includes(i+1)).map(x=>x.pl));
   openDayIdx=null;renderDays();scheduleAutoSave(0);
-  status.textContent=`הטיול אורגן מחדש${removedNames.length?` · הוסרו ${removedNames.length} כפילויות`:''}.`;
+  const doneMsg=`הטיול אורגן מחדש${removedNames.length?` · הוסרו ${removedNames.length} כפילויות`:''}.`;status.textContent=doneMsg;
   if($('aiReorder').checked||$('aiTransport').checked){
    aiBar(true);const r=await arrangeDays(days,{reorder:false,transport:$('aiTransport').checked},status);
-   if($('aiTransport').checked)status.textContent+=` · המלצות תחבורה: ${r.modesDone}/${days.length} ימים${r.error?` (הופסק: ${r.error})`:''}`;
+   status.textContent=doneMsg+($('aiTransport').checked?` · המלצות תחבורה: ${r.modesDone}/${days.length} ימים${r.error?` (הופסק: ${r.error})`:''}`:'');
   }
   toast('הטיול אורגן מחדש. בדוק את התוצאה');
  }catch(err){status.textContent=err.message||'לא ניתן לארגן מחדש כרגע';toast(status.textContent)}
