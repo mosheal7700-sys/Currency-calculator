@@ -1236,9 +1236,11 @@ async function reorganizeTrip(){
    return {list,adds,sleepAt:String(d.sleepAt||'').trim()};
   });
   const removedNames=obj.removed.map(n=>flat[n-1].pl.name||flat[n-1].pl.searchText);
-  const preview=newPlaces.map((d,i)=>`יום ${i+1}${d.sleepAt?` (לינה: ${d.sleepAt})`:''}: ${[...d.list.map(p=>p.name||p.searchText),...d.adds.map(p=>'חדש: '+p.name)].join(', ')}`).join('\n');
+  const short=n=>String(n||'').replace(/\s*\([^)]*[A-Za-z][^)]*\)\s*$/,'');
+  const preview=newPlaces.map((d,i)=>`יום ${i+1}${d.sleepAt?` (לינה: ${d.sleepAt})`:''}: ${[...d.list.map(p=>short(p.name||p.searchText)),...d.adds.map(p=>'חדש: '+short(p.name))].join(', ')}`).join('\n');
+  const totalPlaces=newPlaces.reduce((n,d)=>n+d.list.length+d.adds.length,0);
   aiBar(false);
-  if(!confirm(`הצעה לארגון מחדש:\n\n${preview}${removedNames.length?`\n\nיוסרו ככפולים: ${removedNames.join(', ')}`:''}\n\nלהחיל? (קבצים מצורפים נשארים עם המקומות. המלצות התחבורה יחושבו מחדש)`)){status.textContent='הארגון מחדש בוטל.';return}
+  if(!confirm(`ארגון מחדש של כל ${N} ימי הטיול (${totalPlaces} מקומות):\n\n${preview}${removedNames.length?`\n\nיוסרו ככפולים: ${removedNames.join(', ')}`:''}\n\nלהחיל? (קבצים מצורפים נשארים עם המקומות. המלצות התחבורה יחושבו מחדש)`)){status.textContent='הארגון מחדש בוטל.';return}
   days.forEach((d,i)=>{
    if(d!==days[0])d.anchor=newPlaces[i-1].sleepAt||d.anchor;
    d.endAnchor=i===N-1?d.endAnchor:(newPlaces[i].sleepAt||d.endAnchor);
