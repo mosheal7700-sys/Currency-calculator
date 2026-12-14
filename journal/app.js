@@ -98,6 +98,7 @@ function routeSegments(day){
  return segments;
 }
 function routeUrl(segment,mode){
+ if(mode==='boat')return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(segment.to)}`; // אין מצב שייט בגוגל מפות: פותחים את היעד במפה
  const params=new URLSearchParams({api:'1',origin:segment.from,destination:segment.to,travelmode:mode});
  if(mode==='transit')params.set('dir_action','navigate');
  return `https://www.google.com/maps/dir/?${params.toString()}`;
@@ -244,10 +245,11 @@ function segmentHtml(day,a,b){
  const from=a.label,to=b.label;if(!from||!to)return '';
  const enabled=day.transportModes||{walking:true,driving:true,transit:true};
  const rec=(day.segmentRecommendations||{})[`${a.id}__${b.id}`];
- const names={walking:'🚶 הליכה',transit:'🚌 תחבורה ציבורית',driving:'🚗 רכב'};
+ const names={walking:'🚶 הליכה',transit:'🚌 תחבורה ציבורית',driving:'🚗 רכב',boat:'⛴️ שייט / מעבורת'};
  const shown=['walking','transit','driving'].filter(m=>enabled[m]!==false);
+ if(rec==='boat')shown.unshift('boat'); // אריח שייט מופיע רק כשה-AI המליץ עליו
  const fallbackOrder={transit:['driving','walking'],driving:['transit','walking'],walking:['transit','driving']};
- const recOff=!!rec&&enabled[rec]===false;
+ const recOff=!!rec&&rec!=='boat'&&enabled[rec]===false;
  const alt=recOff?(fallbackOrder[rec]||[]).find(m=>enabled[m]!==false):'';
  const buttons=shown.map(m=>{
   const isRec=rec===m,isAlt=alt===m;
@@ -283,7 +285,7 @@ async function recommendModes(di){
  const btn=document.querySelector(`[data-recommend-day="${di}"]`);if(btn){btn.disabled=true;btn.textContent='Gemini בודק…'}
  try{
   const list=segs.map((s,i)=>`${i+1}. מ-"${s.a.label}" אל "${s.b.label}"`).join('\n');
-  const prompt=`המלץ על אמצעי תחבורה מועדף אחד לכל מקטע ברשימה. יש בדיוק ${segs.length} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"]}. חובה להחזיר בדיוק ${segs.length} מחרוזות, ורק ערכים walking, transit, driving, לפי סדר המקטעים. ללא הסברים. זו המלצה כללית מתוך ידע כללי בלבד, ללא נתוני מפה או זמן אמת.\nהמקטעים:\n${list}`;
+  const prompt=`המלץ על אמצעי תחבורה מועדף אחד לכל מקטע ברשימה. יש בדיוק ${segs.length} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"]}. חובה להחזיר בדיוק ${segs.length} מחרוזות, ורק ערכים walking, transit, driving או boat, לפי סדר המקטעים. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. ללא הסברים. זו המלצה כללית מתוך ידע כללי בלבד, ללא נתוני מפה או זמן אמת.\nהמקטעים:\n${list}`;
   let modes=[];
   for(let attempt=0;attempt<2;attempt++){
    try{const raw=await gemini(prompt+(attempt?`\nהחזר בדיוק ${segs.length} ערכים במערך modes.`:''));modes=extractTransportModes(parseGeminiJson(raw));if(modes.length===segs.length&&modes.every(Boolean))break}catch(e){if(/מפתח Gemini|מגבלת/.test(e.message||''))throw e}
@@ -773,6 +775,7 @@ function normalizeTransportMode(value){
  if(['walking','walk','foot','pedestrian','הליכה'].includes(raw))return 'walking';
  if(['transit','publictransport','bus','train','תחבורהציבורית','אוטובוס','רכבת'].includes(raw))return 'transit';
  if(['driving','drive','car','רכב','מכונית'].includes(raw))return 'driving';
+ if(['boat','ferry','cruise','ship','sailing','שייט','מעבורת','סירה','ספינה'].includes(raw))return 'boat';
  return '';
 }
 
@@ -818,7 +821,7 @@ ${JSON.stringify(places)}`;
   const routeStops=[{name:anchor},...proposed.map(p=>({name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''})),{name:endAnchor}];
   const expectedCount=routeStops.length-1;
   const routeDescription=routeStops.map((p,i)=>`${i===0?'נקודת התחלה':i===routeStops.length-1?'נקודת סיום':'תחנה '+i}: ${p.name}${p.town?', '+p.town:''}${p.address?', '+p.address:''}`).join('\n');
-  const modePrompt=`המלץ על אמצעי תחבורה אחד לכל מקטע במסלול הבא. יש בדיוק ${expectedCount} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"]}. חובה להחזיר בדיוק ${expectedCount} מחרוזות, ורק ערכים walking, transit, driving. כל ערך מתייחס למקטע אחד לפי הסדר. ללא הסברים. זו המלצה כללית בלבד ללא נתוני מפה או זמן אמת.\nהמסלול:\n${routeDescription}`;
+  const modePrompt=`המלץ על אמצעי תחבורה אחד לכל מקטע במסלול הבא. יש בדיוק ${expectedCount} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"]}. חובה להחזיר בדיוק ${expectedCount} מחרוזות, ורק ערכים walking, transit, driving או boat. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. כל ערך מתייחס למקטע אחד לפי הסדר. ללא הסברים. זו המלצה כללית בלבד ללא נתוני מפה או זמן אמת.\nהמסלול:\n${routeDescription}`;
   let modes=[];
   for(let attempt=0;attempt<2;attempt++){
    try{const modeRaw=await gemini(modePrompt+(attempt===1?`\nהחזר בדיוק ${expectedCount} ערכים במערך modes.`:''));modes=extractTransportModes(parseGeminiJson(modeRaw));if(modes.length===expectedCount&&modes.every(Boolean))break;}catch{}
@@ -828,7 +831,7 @@ ${JSON.stringify(places)}`;
   for(let i=1;i<proposed.length;i++)recommendations[`${proposed[i-1].id}__${proposed[i].id}`]=modes[i];
   recommendations[`${proposed[proposed.length-1].id}__endAnchor`]=modes[modes.length-1];
   const preview=order.map((i,k)=>`${k+1}. ${places[i].name}`).join('\n');
-  const modeNames={walking:'הליכה',transit:'תחבורה ציבורית',driving:'רכב'};
+  const modeNames={walking:'הליכה',transit:'תחבורה ציבורית',driving:'רכב',boat:'שייט / מעבורת'};
   const modePreview=modes.map((m,i)=>`${i+1}. ${modeNames[m]}`).join('\n');
   if(confirm(`הצעת מסלול ליום ${di+1}:\n\nתחילה: ${anchor}\n\n${preview}\n\nסיום: ${endAnchor}\n\nהמלצות תחבורה לכל המקטעים:\n${modePreview}\n\nההמלצות מבוססות על ידע כללי ולא על מדידת מפה או מידע בזמן אמת.\n\nלהחיל את הסדר וההמלצות?`)){
    day.places=proposed;day.segmentRecommendations=recommendations;day.segmentModes={};renderDays();scheduleAutoSave(0);toast('סדר האתרים והמלצות התחבורה עודכנו');
@@ -991,7 +994,7 @@ async function askArrange(day,wantOrder,wantModes){
  const info=places.map((p,i)=>({"מספר":i+1,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
  const keys=[];if(wantOrder)keys.push(`"orderedIndices":[${n} מספרים מתוך השדה "מספר", כל אחד פעם אחת]`);if(wantModes)keys.push('"modes":["walking","transit","driving"]');
  const prompt=`אתה מתכנן טיול.${anchor?` נקודת התחלה קבועה של היום: "${anchor}".`:''}${endAnchor?` נקודת סיום קבועה של היום: "${endAnchor}".`:''} נקודות הקצה אינן חלק מרשימת נקודות העניין ואסור לשנות אותן. אין לך כלי מפות או נתוני זמן אמת; אל תמציא מרחקים או זמני נסיעה.
-${wantOrder?'סדר את נקודות העניין בסדר ביקור הגיוני וקרוב גיאוגרפית. החזר את המספרים (מהשדה "מספר") בסדר החדש, כל מספר פעם אחת בלבד.\n':''}${wantModes?`${wantOrder?'לפי הסדר החדש, ':'לפי הסדר הנתון, '}המלץ על אמצעי תחבורה אחד לכל מקטע ברצף${anchor?' (מנקודת ההתחלה אל התחנה הראשונה, ':' ('}בין כל שתי תחנות עוקבות${endAnchor?', ומהתחנה האחרונה אל נקודת הסיום':''}). יש בדיוק ${segCount} מקטעים; modes מכיל בדיוק ${segCount} ערכים מתוך walking, transit, driving. זו המלצה כללית.\n`:''}החזר JSON בלבד, ללא Markdown: {${keys.join(',')}}
+${wantOrder?'סדר את נקודות העניין בסדר ביקור הגיוני וקרוב גיאוגרפית. החזר את המספרים (מהשדה "מספר") בסדר החדש, כל מספר פעם אחת בלבד.\n':''}${wantModes?`${wantOrder?'לפי הסדר החדש, ':'לפי הסדר הנתון, '}המלץ על אמצעי תחבורה אחד לכל מקטע ברצף${anchor?' (מנקודת ההתחלה אל התחנה הראשונה, ':' ('}בין כל שתי תחנות עוקבות${endAnchor?', ומהתחנה האחרונה אל נקודת הסיום':''}). יש בדיוק ${segCount} מקטעים; modes מכיל בדיוק ${segCount} ערכים מתוך walking, transit, driving, boat. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. זו המלצה כללית.\n`:''}החזר JSON בלבד, ללא Markdown: {${keys.join(',')}}
 נקודות העניין:
 ${JSON.stringify(info)}`;
  let lastErr;
