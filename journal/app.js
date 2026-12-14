@@ -491,7 +491,7 @@ function renderPlace(p,di,pi){
  const title=p.name||p.searchText||p.address||`מיקום ${pi+1} – טרם הוגדר`;
  return `<article class="place ${open?'expanded':'collapsed'}" data-place="${di}-${pi}">
   <div class="place-collapsed-head">
-   <button type="button" class="place-title" data-toggle-place="${di}-${pi}" aria-expanded="${open}">${esc(title)}${(p.attachments||[]).length?` · 📎 ${p.attachments.length}`:''}${(!p.address&&!p.town&&(p.name||p.searchText))?' · ⚠️':''}</button>
+   <button type="button" class="place-title" data-toggle-place="${di}-${pi}" aria-expanded="${open}">${esc(title)}${(p.attachments||[]).length?` · 📎 ${p.attachments.length}`:''}${(!String(p.address||'').trim()&&(p.name||p.searchText))?' · ⚠️':''}</button>
    <div class="place-order-actions">
     <button type="button" class="secondary" data-move-up="${di}-${pi}" aria-label="הזז למעלה" title="הזז למעלה" ${pi===0?'disabled':''}>↑</button>
     <button type="button" class="secondary" data-move-down="${di}-${pi}" aria-label="הזז למטה" title="הזז למטה" ${pi===(draftDays[di].places.length-1)?'disabled':''}>↓</button>
@@ -1193,7 +1193,7 @@ async function buildTripWithAI(){
 async function enrichDays(days,dest,status){
  let filled=0;
  for(let i=0;i<days.length;i++){
-  const day=days[i];const list=day.places;if(!list.length)continue;
+  const day=days[i];const list=(day.places||[]).filter(x=>!String(x.address||'').trim());if(!list.length)continue; // רק מקומות בלי כתובת
   status.textContent=`משלים כתובות: יום ${i+1} מתוך ${days.length}…`;
   const prompt=`בטיול ל"${dest}" ביום מסוים מתוכננים היעדים הבאים:\n${list.map((x,k)=>`${k+1}. ${x.name}${x.town?` (${x.town})`:''}`).join('\n')}\nלכל יעד, בסדר הנתון, החזר: address (כתובת הרחוב המלאה אם היא ידועה, באנגלית ובפורמט \"שם המקום, רחוב, אזור, מדינה\"; אם אין למקום כתובת רחוב או שאינך בטוח בה, החזר את המיקום הטוב ביותר שאתה מכיר: רחוב סמוך, אגם, שכונה או אזור, למשל \"Hoan Kiem Lake, Hoan Kiem, Hanoi, Vietnam\"; מחרוזת ריקה רק אם אין לך מושג) ו-exact (true רק אם זו כתובת רחוב מדויקת, אחרת false) אל תמציא כתובות.\nהחזר JSON בלבד, ללא Markdown: {"places":[{"address":"","exact":false}]} עם בדיוק ${list.length} פריטים.`;
   try{
@@ -1289,6 +1289,21 @@ async function reorganizeTrip(){
  finally{go.disabled=false;$('aiBuildGo').disabled=false;aiBar(false)}
 }
 $('aiReorgGo').addEventListener('click',reorganizeTrip);
+$('aiFillAddrGo').addEventListener('click',async()=>{
+ readInputs();const days=draftDays.filter(dayHasContent);
+ const missing=days.reduce((n,d)=>n+(d.places||[]).filter(x=>!String(x.address||'').trim()).length,0);
+ const status=$('aiBuildStatus');
+ if(!missing){toast('לכל המקומות כבר יש כתובת');return}
+ const go=$('aiFillAddrGo');go.disabled=true;$('aiBuildGo').disabled=true;aiBar(true);
+ try{
+  const dest=$('aiDest').value.trim()||$('tripName').value.trim()||'הטיול';
+  const r=await enrichDays(days,dest,status);
+  const left=days.reduce((n,d)=>n+(d.places||[]).filter(x=>!String(x.address||'').trim()).length,0);
+  status.textContent=r.error?`השלמת הכתובות הופסקה (${r.error}). הושלמו ${r.filled} מתוך ${missing}.`:`הושלמו כתובות ל-${r.filled} מתוך ${missing} מקומות${left?` · ${left} מקומות נשארו בלי כתובת (מסומנים ב-⚠️) – אפשר להשתמש ב„זהה מקום עם Gemini”`:''}.`;
+  toast(status.textContent);renderDays();scheduleAutoSave(0);
+ }catch(err){status.textContent=err.message||'שגיאה';toast(status.textContent)}
+ finally{go.disabled=false;$('aiBuildGo').disabled=false;aiBar(false)}
+});
 $('aiBuildToggle').addEventListener('click',()=>toggleAiBuilder());
 $('aiBuildGo').addEventListener('click',buildTripWithAI);
 async function findPlace(di,pi){
