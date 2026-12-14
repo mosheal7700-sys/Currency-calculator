@@ -8,7 +8,7 @@
 <title>יומן טיולים</title><link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.14</p></div></header>
+<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.16</p></div></header>
 <main class="wrap">
 <section class="toolbar"><button id="newTripBtn" class="primary">＋ טיול חדש</button><button id="importBtn" class="secondary">ייבוא טיול / שחזור גיבוי</button><button id="backupBtn" class="secondary">גיבוי כל הטיולים</button><input id="attFile" type="file" accept="image/*,application/pdf" multiple hidden><input id="importFile" type="file" accept="application/json,.json,text/html,.html,.htm" hidden></section>
 <div id="sharedNotice" class="notice" hidden></div>
@@ -38,6 +38,7 @@
 <label class="ai-check"><input id="aiTransport" type="checkbox" checked><span>הוסף המלצות תחבורה</span></label>
 <label id="aiModeRow" hidden>ימים קיימים בטיול
 <select id="aiMode"><option value="append">הוסף את הימים החדשים בסוף</option><option value="replace">החלף את הימים הקיימים</option></select></label>
+<div id="aiReorgRow" hidden><p class="ai-builder-intro">טיול שכבר נבנה ויש בו חזרות או אזורים מעורבבים? Gemini יחלק מחדש את כל המקומות בין הימים לפי אזורים, יסיר כפילויות ויוכל להשלים יעדים חדשים. תוצג תצוגה מקדימה לאישור לפני החלה.</p><label class="ai-check"><input id="aiReorgFill" type="checkbox" checked><span>השלם יעדים חדשים בימים שיש בהם פחות מהמינימום</span></label><button id="aiReorgGo" type="button" class="secondary">🧭 ארגן מחדש את כל הטיול</button></div>
 <div class="ai-build-actions"><button id="aiBuildGo" type="button" class="primary">✨ צור טיול</button><span id="aiBuildStatus" class="search-status" aria-live="polite"></span></div>
 </div>
 <div id="days"></div>
