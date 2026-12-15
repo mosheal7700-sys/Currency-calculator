@@ -793,7 +793,11 @@ function parseGeminiJson(raw){
  const cleaned=raw.replace(/```(?:json)?/gi,'').replace(/```/g,'').trim();
  const start=cleaned.indexOf('{'),end=cleaned.lastIndexOf('}');
  if(start<0||end<=start)throw new Error('Gemini לא החזיר מבנה נתונים צפוי');
- return JSON.parse(cleaned.slice(start,end+1));
+ const body=cleaned.slice(start,end+1);
+ try{return JSON.parse(body)}
+ catch(e){ // Gemini לפעמים מחזיר תווי בקרה (ירידת שורה) בתוך מחרוזת
+  return JSON.parse(body.replace(/[\u0000-\u001f]+/g,' '));
+ }
 }
 
 function normalizeTransportMode(value){
@@ -922,7 +926,11 @@ function extractJson(text){
  const cleaned=text.replace(/```(?:json)?/gi,'').replace(/```/g,'').trim();
  const start=cleaned.indexOf('{'),end=cleaned.lastIndexOf('}');
  if(start<0||end<=start)throw new Error('תשובת הזיהוי לא הייתה במבנה צפוי.');
- return JSON.parse(cleaned.slice(start,end+1));
+ const body=cleaned.slice(start,end+1);
+ try{return JSON.parse(body)}
+ catch(e){ // Gemini לפעמים מחזיר תווי בקרה (ירידת שורה) בתוך מחרוזת
+  return JSON.parse(body.replace(/[\u0000-\u001f]+/g,' '));
+ }
 }
 
 // ---------- בניית טיול עם AI ----------
@@ -1081,7 +1089,7 @@ async function aiArrangeDay(day,{reorder,transport}){
 }
 function refreshIfVisible(day){const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx)renderDays();scheduleAutoSave(0)}
 async function arrangeDays(days,opts,status){
- const r={orderDone:0,modesDone:0,failedDays:0,error:'',reason:''};const retry=[];
+ const r={orderDone:0,modesDone:0,failedDays:0,error:'',reason:'',orderNeeded:days.filter(d=>(d.places||[]).length>1).length};const retry=[];
  for(let i=0;i<days.length;i++){
   status.textContent=`${opts.reorder?'מסדר לפי אזורים':''}${opts.reorder&&opts.transport?' ומוסיף ':''}${opts.transport?'המלצות תחבורה':''}: יום ${i+1} מתוך ${days.length}…`;
   try{
@@ -1186,7 +1194,7 @@ async function buildTripWithAI(){
  if($('aiEnrich').checked){
   go.disabled=true;
   const r=await enrichDays(newDays,dest,status);
-  if(r.error){stopped=true;notes.push(`השלמת כתובות ואתרים הופסקה (${r.error})`)}else notes.push(`הושלמו כתובות ואתרים ל-${r.filled} יעדים`);
+  if(r.error){stopped=true;notes.push(`השלמת כתובות ואתרים הופסקה (${r.error})`)}else notes.push(`הושלמו כתובות ל-${r.filled} יעדים${r.skipped?` (ב-${r.skipped} ימים Gemini לא החזיר תשובה תקינה – אפשר להשלים אותם עם „השלם כתובות חסרות”)`:''}`);
  }
  const wantReorder=$('aiReorder').checked,wantTransport=$('aiTransport').checked;
  let needAttention=stopped;
@@ -1194,7 +1202,7 @@ async function buildTripWithAI(){
   go.disabled=true;
   const r=await arrangeDays(newDays,{reorder:wantReorder,transport:wantTransport},status);
   const parts=[];
-  if(wantReorder)parts.push(`סדר לפי אזורים: ${r.orderDone}/${newDays.length} ימים`);
+  if(wantReorder)parts.push(`סדר לפי אזורים: ${r.orderDone}/${r.orderNeeded} ימים${r.orderNeeded<newDays.length?` (בשאר אין מה לסדר)`:''}`);
   if(wantTransport)parts.push(`המלצות תחבורה: ${r.modesDone}/${newDays.length} ימים`);
   notes.push(parts.join(' · ')+(r.error?` · הופסק (${r.error})`:''));
   if(r.error||r.failedDays){needAttention=true;notes.push(r.failedDays?`ב-${r.failedDays} ימים Gemini לא החזיר תשובה תקינה${r.reason?` (${r.reason})`:''} – אפשר להפעיל ידנית בכל יום עם „הצע סדר לפי אזורים” או „המלץ על תחבורה לכל מקטע”`:''); }
@@ -1213,7 +1221,7 @@ async function buildTripWithAI(){
 }
 // משלים כתובת ואתר ליעדים של כל יום בקריאה אחת ליום (פחות בקשות מזיהוי יעד-יעד).
 async function enrichDays(days,dest,status){
- let filled=0;
+ let filled=0,skipped=0;
  for(let i=0;i<days.length;i++){
   const day=days[i];const list=(day.places||[]).filter(x=>!String(x.address||'').trim());if(!list.length)continue; // רק מקומות בלי כתובת
   status.textContent=`משלים כתובות: יום ${i+1} מתוך ${days.length}…`;
@@ -1228,11 +1236,12 @@ async function enrichDays(days,dest,status){
    });
   }catch(err){
    const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx){renderDays()}scheduleAutoSave(0);
-   return {filled,error:String(err.message||'שגיאה').slice(0,80)};
+   if(isFatalAi(err))return {filled,error:String(err.message||'שגיאה').slice(0,80),skipped};
+   skipped++;continue; // תשובה לא תקינה ליום אחד לא עוצרת את שאר הימים
   }
   const idx=draftDays.indexOf(day);if(openDayIdx===null||openDayIdx===idx)renderDays();scheduleAutoSave(0);
  }
- return {filled,error:''};
+ return {filled,error:'',skipped};
 }
 // חלון אישור משלנו עם גלילה: confirm של הדפדפן חותך טקסט ארוך
 function confirmScroll(title,body,okText='אישור'){
