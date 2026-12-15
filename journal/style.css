@@ -256,3 +256,10 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .route-mode.recommended.boat-tile{background:#dcefff!important;border:2px solid #1565a8!important;outline:2px solid #b3d6f2;color:#0b3f6e!important;box-shadow:0 0 0 2px #1565a822!important}
 .boat-tile .route-ai-mark{background:#bfe0fa;color:#0b3f6e;border:1px solid #1565a8}
 .boat-note{background:#eaf5ff;border:1px solid #9fc8ea;color:#0b3f6e;border-radius:8px;padding:6px 8px}
+
+/* v11.25 אריח טיסה, זמן משוער, יום מעבר */
+.route-mode.recommended.flight-tile{background:#efe6ff!important;border:2px solid #6b3fb8!important;outline:2px solid #d3c1f2;color:#3d1d78!important;box-shadow:0 0 0 2px #6b3fb822!important}
+.flight-tile .route-ai-mark{background:#dccdf7;color:#3d1d78;border:1px solid #6b3fb8}
+.route-eta{display:block;font-size:.8rem;font-weight:700;margin-top:2px}
+.transfer-note{background:#fff4e0;border:1px solid #e3b25f;color:#6b4300;border-radius:8px;padding:6px 8px;margin-bottom:8px}
+.eta-note{background:#eef2f7;border:1px solid #c5d0de;color:#273a52;border-radius:8px;padding:6px 8px;margin-bottom:8px}

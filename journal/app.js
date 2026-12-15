@@ -103,6 +103,7 @@ function routeSegments(day){
  return segments;
 }
 function routeUrl(segment,mode){
+ if(mode==='flight')return `https://www.google.com/travel/flights?q=${encodeURIComponent(`Flights from ${segment.from} to ${segment.to}`)}`;
  if(mode==='boat')return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(segment.to)}`; // אין מצב שייט בגוגל מפות: פותחים את היעד במפה
  const params=new URLSearchParams({api:'1',origin:segment.from,destination:segment.to,travelmode:mode});
  if(mode==='transit')params.set('dir_action','navigate');
@@ -258,17 +259,17 @@ function segmentHtml(day,a,b){
  const from=a.label,to=b.label;if(!from||!to)return '';
  const enabled=day.transportModes||{walking:true,driving:true,transit:true};
  const rec=(day.segmentRecommendations||{})[`${a.id}__${b.id}`];
- const names={walking:'🚶 הליכה',transit:'🚌 תחבורה ציבורית',driving:'🚗 רכב',boat:'⛴️ שייט / מעבורת'};
+ const names={walking:'🚶 הליכה',transit:'🚌 תחבורה ציבורית',driving:'🚗 רכב',boat:'⛴️ שייט / מעבורת',flight:'✈️ טיסה'};
  const shown=['walking','transit','driving'].filter(m=>enabled[m]!==false);
- if(rec==='boat')shown.unshift('boat'); // אריח שייט מופיע רק כשה-AI המליץ עליו
+ if(rec==='boat'||rec==='flight')shown.unshift(rec); // אריח שייט מופיע רק כשה-AI המליץ עליו
  const fallbackOrder={transit:['driving','walking'],driving:['transit','walking'],walking:['transit','driving']};
- const recOff=!!rec&&rec!=='boat'&&enabled[rec]===false;
+ const recOff=!!rec&&rec!=='boat'&&rec!=='flight'&&enabled[rec]===false;
  const alt=recOff?(fallbackOrder[rec]||[]).find(m=>enabled[m]!==false):'';
  const buttons=shown.map(m=>{
   const isRec=rec===m,isAlt=alt===m;
   const run=m==='boat'?boatRun(day,a,b):null;
   const label=run&&run.total>1?`⛴️ שייט ${run.pos}/${run.total}`:names[m];
-  return `<a class="route-mode full-route-mode seg-mode ${isRec?'recommended':''} ${isAlt?'alt-recommended':''} ${m==='boat'?'boat-tile':''}" target="_blank" rel="noopener" href="${esc(routeUrl({from,to},m))}"><span>${label}</span>${isRec?'<span class="route-ai-mark">✨ המלצת AI</span>':''}${isAlt?'<span class="route-ai-mark alt">חלופה מומלצת</span>':''}</a>`;
+  return `<a class="route-mode full-route-mode seg-mode ${isRec?'recommended':''} ${isAlt?'alt-recommended':''} ${m==='boat'?'boat-tile':''} ${m==='flight'?'flight-tile':''}" target="_blank" rel="noopener" href="${esc(routeUrl({from,to},m))}"><span>${label}</span>${isRec&&(day.segmentMinutes||{})[`${a.id}__${b.id}`]?`<span class="route-eta">≈ ${fmtMinutes(day.segmentMinutes[`${a.id}__${b.id}`])}</span>`:''}${isRec?'<span class="route-ai-mark">✨ המלצת AI</span>':''}${isAlt?'<span class="route-ai-mark alt">חלופה מומלצת</span>':''}</a>`;
  }).join('');
  const run0=rec==='boat'?boatRun(day,a,b):null;
  const boatNote=run0&&run0.total>1?`<div class="segment-note boat-note">${run0.total} המקטעים הרצופים האלה הם שייט אחד באותה סירה – אין צורך בנסיעה בין התחנות.</div>`:'';
@@ -285,9 +286,15 @@ function anchorCard(kind,di,value){
   <div class="search-input-row"><input type="text" ${start?`data-day-anchor="${di}"`:`data-day-end-anchor="${di}"`} value="${esc(value||'')}" placeholder="${start?'למשל: שם המלון או נקודת המוצא':'למשל: המלון, מלון אחר או הבית'}"><button type="button" class="mic-button secondary" data-voice-day="${kind}-${di}" aria-label="${start?'הכתבה לנקודת התחלה':'הכתבה לנקודת סיום'}" title="הכתבה קולית">🎙️</button></div>
  </label><span class="voice-status" id="${start?'dayVoiceStatus':'dayVoiceStatusEnd'}${di}" aria-live="polite"></span></div>`;
 }
+function dayInfoBanner(d,items){
+ let total=0,any=false;const rec=d.segmentRecommendations||{},mins=d.segmentMinutes||{};
+ for(let i=0;i<items.length-1;i++){const k=`${items[i].id}__${items[i+1].id}`;if(rec[k]&&mins[k]>0){total+=mins[k];any=true}}
+ const tr=String(d.transferNote||'').trim();
+ return (tr?`<div class="segment-note transfer-note">🧳 יום מעבר: ${esc(tr)}</div>`:'')+(any?`<div class="segment-note eta-note">⏱ זמן מעבר משוער ביום: ≈ ${fmtMinutes(total)} (הערכה כללית של AI)</div>`:'');
+}
 function renderDayItinerary(d,di){
  const places=d.places||[];const items=dayItems(d);
- let html=anchorCard('start',di,d.anchor);
+ let html=dayInfoBanner(d,items)+anchorCard('start',di,d.anchor);
  for(let i=0;i<=places.length;i++){
   html+=`<div class="segment" data-seg="${di}-${i}">${segmentHtml(d,items[i],items[i+1])}</div>`;
   if(i<places.length)html+=renderPlace(places[i],di,i);
@@ -302,14 +309,14 @@ async function recommendModes(di){
  const btn=document.querySelector(`[data-recommend-day="${di}"]`);if(btn){btn.disabled=true;btn.textContent='Gemini בודק…'}
  try{
   const list=segs.map((s,i)=>`${i+1}. מ-"${s.a.label}" אל "${s.b.label}"`).join('\n');
-  const prompt=`המלץ על אמצעי תחבורה מועדף אחד לכל מקטע ברשימה. יש בדיוק ${segs.length} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"]}. חובה להחזיר בדיוק ${segs.length} מחרוזות, ורק ערכים walking, transit, driving או boat, לפי סדר המקטעים. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. ללא הסברים. זו המלצה כללית מתוך ידע כללי בלבד, ללא נתוני מפה או זמן אמת.\nהמקטעים:\n${list}`;
-  let modes=[];
+  const prompt=`המלץ על אמצעי תחבורה מועדף אחד לכל מקטע ברשימה. יש בדיוק ${segs.length} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"],"minutes":[30,15,60]}. בנוסף החזר minutes: מערך באותו אורך עם הזמן המשוער בדקות לכל מקטע (מעוגל ל-15 דקות; הערכה כללית). חובה להחזיר בדיוק ${segs.length} מחרוזות, ורק ערכים walking, transit, driving או boat, לפי סדר המקטעים. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. ערך "flight" (טיסה) רק למעבר בין ערים רחוקות מאוד, כשטיסה היא הדרך הסבירה (מעל כ-6 שעות נסיעה). ללא הסברים. זו המלצה כללית מתוך ידע כללי בלבד, ללא נתוני מפה או זמן אמת.\nהמקטעים:\n${list}`;
+  let modes=[],mins=null;
   for(let attempt=0;attempt<2;attempt++){
-   try{const raw=await gemini(prompt+(attempt?`\nהחזר בדיוק ${segs.length} ערכים במערך modes.`:''));modes=extractTransportModes(parseGeminiJson(raw));if(modes.length===segs.length&&modes.every(Boolean))break}catch(e){if(/מפתח Gemini|מגבלת/.test(e.message||''))throw e}
+   try{const raw=await gemini(prompt+(attempt?`\nהחזר בדיוק ${segs.length} ערכים במערך modes.`:''));const ob=parseGeminiJson(raw);modes=extractTransportModes(ob);mins=extractMinutes(ob,segs.length);if(modes.length===segs.length&&modes.every(Boolean))break}catch(e){if(/מפתח Gemini|מגבלת/.test(e.message||''))throw e}
   }
   if(modes.length!==segs.length||!modes.every(Boolean))throw new Error('Gemini לא החזיר המלצה תקינה לכל המקטעים. נסה שוב.');
   day.segmentRecommendations=day.segmentRecommendations||{};
-  segs.forEach((s,i)=>{day.segmentRecommendations[`${s.a.id}__${s.b.id}`]=modes[i]});
+  day.segmentMinutes={};segs.forEach((s,i)=>{day.segmentRecommendations[`${s.a.id}__${s.b.id}`]=modes[i];if(mins)day.segmentMinutes[`${s.a.id}__${s.b.id}`]=mins[i]});
   renderDays();scheduleAutoSave(0);toast('המלצות התחבורה עודכנו');
  }catch(err){toast(err.message||'לא ניתן לקבל המלצות כרגע')}
  finally{const b=document.querySelector(`[data-recommend-day="${di}"]`);if(b){b.disabled=false;b.textContent='🚦 המלץ על תחבורה לכל מקטע'}}
@@ -472,7 +479,9 @@ async function duplicateDay(di){
  for(const [k,v] of Object.entries(src.segmentRecommendations||{})){
   const [a,b]=k.split('__');const na=a==='anchor'?a:idMap[a],nb=b==='endAnchor'?b:idMap[b];if(na&&nb)rec[`${na}__${nb}`]=v;
  }
- const day={...clone(src),id:uid(),date:'',attachments:await cloneAtts(src.attachments),places,segmentRecommendations:rec,segmentModes:{},collapsed:true};
+ const mn={};
+ for(const [k,v] of Object.entries(src.segmentMinutes||{})){const [a,b]=k.split('__');const na=a==='anchor'?a:idMap[a],nb=b==='endAnchor'?b:idMap[b];if(na&&nb)mn[`${na}__${nb}`]=v}
+ const day={...clone(src),id:uid(),date:'',attachments:await cloneAtts(src.attachments),places,segmentRecommendations:rec,segmentMinutes:mn,segmentModes:{},collapsed:true};
  draftDays.splice(di+1,0,day);applyDates();renderDays();scheduleAutoSave(0);toast(`יום ${di+1} שוכפל – היום החדש הוא יום ${di+2}`);
 }
 async function copyDayPlaces(di){
@@ -552,7 +561,7 @@ function addPlace(di){
 }
 function buildDraftTrip(){
  readInputs();
- return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays.map(d=>({id:d.id||uid(),attachments:d.attachments||[],date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
+ return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays.map(d=>({id:d.id||uid(),attachments:d.attachments||[],date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},segmentMinutes:d.segmentMinutes||{},transferNote:d.transferNote||'',places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
 }
 function persistDraft(showStatus=false){
  if(!$('editor')||$('editor').hidden)return;
@@ -792,10 +801,17 @@ function normalizeTransportMode(value){
  if(['walking','walk','foot','pedestrian','הליכה'].includes(raw))return 'walking';
  if(['transit','publictransport','bus','train','תחבורהציבורית','אוטובוס','רכבת'].includes(raw))return 'transit';
  if(['driving','drive','car','רכב','מכונית'].includes(raw))return 'driving';
+ if(['flight','plane','fly','airplane','טיסה','מטוס'].includes(raw))return 'flight';
  if(['boat','ferry','cruise','ship','sailing','שייט','מעבורת','סירה','ספינה'].includes(raw))return 'boat';
  return '';
 }
 
+function extractMinutes(obj,n){
+ const v=obj?.minutes;if(!Array.isArray(v)||v.length!==n)return null;
+ const m=v.map(x=>Math.round(Number(x)/5)*5);
+ return m.every(x=>Number.isFinite(x)&&x>0&&x<=2880)?m:null;
+}
+function fmtMinutes(m){const h=Math.floor(m/60),mm=m%60;return h?`${h} ש'${mm?` ${mm} ד'`:''}`:`${mm} ד'`}
 function extractTransportModes(obj){
  let values=obj?.modes??obj?.segmentModes??obj?.recommendations??obj?.segments??[];
  if(!Array.isArray(values)&&values&&typeof values==='object'){
@@ -838,10 +854,10 @@ ${JSON.stringify(places)}`;
   const routeStops=[{name:anchor},...proposed.map(p=>({name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''})),{name:endAnchor}];
   const expectedCount=routeStops.length-1;
   const routeDescription=routeStops.map((p,i)=>`${i===0?'נקודת התחלה':i===routeStops.length-1?'נקודת סיום':'תחנה '+i}: ${p.name}${p.town?', '+p.town:''}${p.address?', '+p.address:''}`).join('\n');
-  const modePrompt=`המלץ על אמצעי תחבורה אחד לכל מקטע במסלול הבא. יש בדיוק ${expectedCount} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"]}. חובה להחזיר בדיוק ${expectedCount} מחרוזות, ורק ערכים walking, transit, driving או boat. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. כל ערך מתייחס למקטע אחד לפי הסדר. ללא הסברים. זו המלצה כללית בלבד ללא נתוני מפה או זמן אמת.\nהמסלול:\n${routeDescription}`;
-  let modes=[];
+  const modePrompt=`המלץ על אמצעי תחבורה אחד לכל מקטע במסלול הבא. יש בדיוק ${expectedCount} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"],"minutes":[30,15,60]}. בנוסף החזר minutes: מערך באותו אורך עם הזמן המשוער בדקות לכל מקטע (מעוגל ל-15 דקות; הערכה כללית). חובה להחזיר בדיוק ${expectedCount} מחרוזות, ורק ערכים walking, transit, driving, boat או flight. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. ערך "flight" (טיסה) רק למעבר בין ערים רחוקות מאוד, כשטיסה היא הדרך הסבירה (מעל כ-6 שעות נסיעה). כל ערך מתייחס למקטע אחד לפי הסדר. ללא הסברים. זו המלצה כללית בלבד ללא נתוני מפה או זמן אמת.\nהמסלול:\n${routeDescription}`;
+  let modes=[],mins=null;
   for(let attempt=0;attempt<2;attempt++){
-   try{const modeRaw=await gemini(modePrompt+(attempt===1?`\nהחזר בדיוק ${expectedCount} ערכים במערך modes.`:''));modes=extractTransportModes(parseGeminiJson(modeRaw));if(modes.length===expectedCount&&modes.every(Boolean))break;}catch{}
+   try{const modeRaw=await gemini(modePrompt+(attempt===1?`\nהחזר בדיוק ${expectedCount} ערכים במערך modes.`:''));const ob=parseGeminiJson(modeRaw);modes=extractTransportModes(ob);mins=extractMinutes(ob,expectedCount);if(modes.length===expectedCount&&modes.every(Boolean))break;}catch{}
      }
   if(modes.length!==expectedCount||!modes.every(Boolean))throw new Error('Gemini סידר את האתרים, אך לא החזיר המלצת תחבורה תקינה לכל המקטעים. נסה שוב.');
   const recommendations={};recommendations[`anchor__${proposed[0].id}`]=modes[0];
@@ -851,7 +867,8 @@ ${JSON.stringify(places)}`;
   const modeNames={walking:'הליכה',transit:'תחבורה ציבורית',driving:'רכב',boat:'שייט / מעבורת'};
   const modePreview=modes.map((m,i)=>`${i+1}. ${modeNames[m]}`).join('\n');
   if(confirm(`הצעת מסלול ליום ${di+1}:\n\nתחילה: ${anchor}\n\n${preview}\n\nסיום: ${endAnchor}\n\nהמלצות תחבורה לכל המקטעים:\n${modePreview}\n\nההמלצות מבוססות על ידע כללי ולא על מדידת מפה או מידע בזמן אמת.\n\nלהחיל את הסדר וההמלצות?`)){
-   day.places=proposed;day.segmentRecommendations=recommendations;day.segmentModes={};renderDays();scheduleAutoSave(0);toast('סדר האתרים והמלצות התחבורה עודכנו');
+   const minutesMap={};if(mins){const keys=Object.keys(recommendations);keys.forEach((k,i)=>{minutesMap[k]=mins[i]})}
+   day.places=proposed;day.segmentRecommendations=recommendations;day.segmentMinutes=minutesMap;day.segmentModes={};renderDays();scheduleAutoSave(0);toast('סדר האתרים והמלצות התחבורה עודכנו');
   }
  }catch(err){toast(err.message||'לא ניתן לסדר את היום כרגע')}
  finally{const b=document.querySelector(`[data-organize-day="${di}"]`);if(b){b.disabled=false;b.textContent='✨ הצע סדר לפי אזורים'}}
@@ -950,7 +967,8 @@ function cleanAiDay(d,max){
  const sleepAt=String(d.sleepAt||d.anchor||'').trim();
  const startFrom=String(d.startFrom||'').trim();
  const endAt=String(d.endAt||'').trim();
- return {places,startFrom,sleepAt,endAt};
+ const transfer=String(d.transfer||'').trim();
+ return {places,startFrom,sleepAt,endAt,transfer};
 }
 // הגבלת קצב לתהליכי הבנייה: ל-Flash Lite בחשבון חינמי יש כ-15 בקשות לדקה, ולכן ריווח של ~4.3 שניות בין בקשות.
 let lastGeminiAt=0;
@@ -978,9 +996,12 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep,pr
 הטיול כולו הוא ${total} ימים. כעת בנה את ימים ${from} עד ${to} (${count} ${count===1?'יום':'ימים'}).${lastSleep?` הלילה שלפני יום ${from} ישנו ב: ${lastSleep}; המשך את המסלול משם באופן הגיוני.`:''}${priorSummary?`\nהטיול כבר כולל ימים קודמים (אל תחזור עליהם): \n${priorSummary}\nבנה את ימים ${from}–${to} כהמשך ישיר שלהם.`:''}${plan?`\nתוכנית האזורים שנקבעה לטיול (עקוב אחריה):\n${plan}`:''}${used.length?`\nיעדים שכבר הופיעו ואין לחזור עליהם (גם לא בשם אחר): ${used.slice(-150).join(', ')}.`:''}
 לכל יום: בין ${min} ל-${max} יעדים (אתרים, שכונות, חופים, שווקים או מסעדות מוכרים), בסדר ביקור הגיוני וקרובים גיאוגרפית זה לזה כדי למזער נסיעות.
 לינה: בטיול עירוני (עיר אחת) יש מקום לינה אחד לכל הטיול. בטיול אזורי (כמה ערים או אזורים) החלף אזור לינה רק כשיש הגיון גיאוגרפי ולא בכל יום; ביום מעבר בחר יעדים שנמצאים בדרך אל אזור הלינה החדש. לכל יום ציין startFrom (איפה ישנו בלילה הקודם) ו-sleepAt (איפה ישנים בלילה של אותו יום), כעיר או אזור.
+יום מעבר: אם startFrom רחוק מ-sleepAt (מעל כ-3 שעות נסיעה או טיסה), זה יום מעבר: בחר בו 1–2 יעדים בלבד, ובשדה transfer כתוב משפט קצר עם אמצעי המעבר והזמן המשוער (למשל "טיסה האנוי–דה נאנג, כ-1 ש' 20 ד'"). ביום רגיל השאר transfer ריק.
+יעדים: רק מקומות מסוימים וקיימים בשמם (אתר, חוף, שוק, מסעדה או בית קפה ידועים בשם). אל תציע עסקים כלליים ("מסעדת פירות ים מקומית", "שוק מקומי", "מפעל") ואל תציע אזורים רחבים כיעד.
+שמות: בשדה name כתוב שם בעברית רק אם יש שם עברי מקובל או שאתה בטוח בתעתיק; אחרת כתוב בו את השם באנגלית. בשדה nameEn תמיד השם באנגלית או בשפה המקומית.
 אם המטייל ציין מלון או מקום לינה ספציפי, השתמש בשמו המדויק ב-startFrom/sleepAt. נקודות ההתחלה והסיום, שדה התעופה והמלון הם עוגנים ואסור שיופיעו ברשימת places.
 אם המטייל ביקש נקודת התחלה או סיום מיוחדת (למשל שדה תעופה ביום הראשון או האחרון), ציין אותה: ביום הראשון ב-startFrom, וביום האחרון בשדה endAt (למשל "שדה התעופה בפאפוס"). בשאר הימים השאר endAt ריק.
-החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","places":[{"name":"שם היעד בעברית","nameEn":"השם הרשמי באנגלית או בשפה המקומית (לצורך חיפוש באינטרנט)","town":"אזור, מחוז ומדינה באנגלית, למשל Ha Long Bay, Quang Ninh, Vietnam","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
+החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","transfer":"","places":[{"name":"שם היעד בעברית","nameEn":"השם הרשמי באנגלית או בשפה המקומית (לצורך חיפוש באינטרנט)","town":"אזור, מחוז ומדינה באנגלית, למשל Ha Long Bay, Quang Ninh, Vietnam","notes":"משפט קצר: למה כדאי ומה לעשות שם"}]}]}
 החזר בדיוק ${count} ימים. השתמש בשמות של מקומות אמיתיים ומוכרים בלבד, בעברית. אל תמציא מקומות או כתובות.`;
  let lastErr;
  for(let attempt=0;attempt<2;attempt++){
@@ -1009,9 +1030,9 @@ async function askArrange(day,wantOrder,wantModes){
  const segCount=places.length-1+(anchor?1:0)+(endAnchor?1:0);
  const n=places.length;
  const info=places.map((p,i)=>({"מספר":i+1,name:p.name||p.searchText||'ללא שם',town:p.town||'',address:p.address||''}));
- const keys=[];if(wantOrder)keys.push(`"orderedIndices":[${n} מספרים מתוך השדה "מספר", כל אחד פעם אחת]`);if(wantModes)keys.push('"modes":["walking","transit","driving"]');
+ const keys=[];if(wantOrder)keys.push(`"orderedIndices":[${n} מספרים מתוך השדה "מספר", כל אחד פעם אחת]`);if(wantModes)keys.push('"modes":["walking","transit","driving"],"minutes":[מספר דקות משוער לכל מקטע, מעוגל ל-15]');
  const prompt=`אתה מתכנן טיול.${anchor?` נקודת התחלה קבועה של היום: "${anchor}".`:''}${endAnchor?` נקודת סיום קבועה של היום: "${endAnchor}".`:''} נקודות הקצה אינן חלק מרשימת נקודות העניין ואסור לשנות אותן. אין לך כלי מפות או נתוני זמן אמת; אל תמציא מרחקים או זמני נסיעה.
-${wantOrder?'סדר את נקודות העניין בסדר ביקור הגיוני וקרוב גיאוגרפית. החזר את המספרים (מהשדה "מספר") בסדר החדש, כל מספר פעם אחת בלבד.\n':''}${wantModes?`${wantOrder?'לפי הסדר החדש, ':'לפי הסדר הנתון, '}המלץ על אמצעי תחבורה אחד לכל מקטע ברצף${anchor?' (מנקודת ההתחלה אל התחנה הראשונה, ':' ('}בין כל שתי תחנות עוקבות${endAnchor?', ומהתחנה האחרונה אל נקודת הסיום':''}). יש בדיוק ${segCount} מקטעים; modes מכיל בדיוק ${segCount} ערכים מתוך walking, transit, driving, boat. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. זו המלצה כללית.\n`:''}החזר JSON בלבד, ללא Markdown: {${keys.join(',')}}
+${wantOrder?'סדר את נקודות העניין בסדר ביקור הגיוני וקרוב גיאוגרפית, כך שהמסלול מתקדם מנקודת ההתחלה אל נקודת הסיום לאורך הדרך, בלי לחזור אחורה. החזר את המספרים (מהשדה "מספר") בסדר החדש, כל מספר פעם אחת בלבד.\n':''}${wantModes?`${wantOrder?'לפי הסדר החדש, ':'לפי הסדר הנתון, '}המלץ על אמצעי תחבורה אחד לכל מקטע ברצף${anchor?' (מנקודת ההתחלה אל התחנה הראשונה, ':' ('}בין כל שתי תחנות עוקבות${endAnchor?', ומהתחנה האחרונה אל נקודת הסיום':''}). יש בדיוק ${segCount} מקטעים; modes מכיל בדיוק ${segCount} ערכים מתוך walking, transit, driving, boat, flight. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. ערך "flight" (טיסה) רק למעבר בין ערים רחוקות מאוד, כשטיסה היא הדרך הסבירה (מעל כ-6 שעות נסיעה). זו המלצה כללית.\n`:''}החזר JSON בלבד, ללא Markdown: {${keys.join(',')}}
 נקודות העניין:
 ${JSON.stringify(info)}`;
  let lastErr;
@@ -1020,17 +1041,18 @@ ${JSON.stringify(info)}`;
    const obj=extractJson(await geminiPaced(prompt+(attempt?'\nהקפד על מבנה תקין ועל מספר הערכים המדויק.':''),{maxTokens:4096,temperature:0.2}));
    const out={};
    if(wantOrder){out.order=parseOrder(obj.orderedIndices,n);if(!out.order)throw new Error('סדר לא תקין')}
-   if(wantModes){const m=extractTransportModes(obj);if(m.length!==segCount||!m.every(Boolean))throw new Error('המלצות תחבורה לא תקינות');out.modes=m}
+   if(wantModes){const m=extractTransportModes(obj);if(m.length!==segCount||!m.every(Boolean))throw new Error('המלצות תחבורה לא תקינות');out.modes=m;out.minutes=extractMinutes(obj,segCount)}
    return out;
   }catch(err){lastErr=err;if(isFatalAi(err))throw err}
  }
  throw lastErr||new Error('תשובה לא תקינה');
 }
-function applyModes(day,modes){
+function applyModes(day,modes,minutes){
  const anchor=(day.anchor||'').trim(),endAnchor=(day.endAnchor||'').trim();
  const ids=[...(anchor?['anchor']:[]),...day.places.map(p=>p.id),...(endAnchor?['endAnchor']:[])];
  const rec={};for(let k=0;k<ids.length-1;k++)rec[`${ids[k]}__${ids[k+1]}`]=modes[k];
- day.segmentRecommendations=rec;day.segmentModes={};
+ const mins={};if(minutes)for(let k=0;k<ids.length-1;k++)mins[`${ids[k]}__${ids[k+1]}`]=minutes[k];
+ day.segmentRecommendations=rec;day.segmentMinutes=mins;day.segmentModes={};
 }
 async function aiArrangeDay(day,{reorder,transport}){
  const places=day.places||[];const res={order:false,modes:false,wantOrder:false,wantModes:false};
@@ -1043,7 +1065,7 @@ async function aiArrangeDay(day,{reorder,transport}){
  try{ // קריאה משולבת
   const o=await askArrange(day,res.wantOrder,res.wantModes);
   if(o.order)day.places=o.order.map(i=>original[i]);
-  if(o.modes)applyModes(day,o.modes);
+  if(o.modes)applyModes(day,o.modes,o.minutes);
   res.order=res.wantOrder;res.modes=res.wantModes;return res;
  }catch(err){if(isFatalAi(err))throw err;res.reason=err.message}
  // ניסיון נפרד לכל חלק
@@ -1052,7 +1074,7 @@ async function aiArrangeDay(day,{reorder,transport}){
   catch(err){if(isFatalAi(err))throw err;res.reason=err.message}
  }
  if(res.wantModes){
-  try{const o=await askArrange(day,false,true);applyModes(day,o.modes);res.modes=true}
+  try{const o=await askArrange(day,false,true);applyModes(day,o.modes,o.minutes);res.modes=true}
   catch(err){if(isFatalAi(err))throw err;res.reason=err.message}
  }
  return res;
@@ -1146,7 +1168,7 @@ async function buildTripWithAI(){
  else{
   while(draftDays.length&&!dayHasContent(draftDays[draftDays.length-1]))draftDays.pop();
  }
- const newDays=result.map(c=>({id:uid(),date:'',anchor:c.anchor,endAnchor:c.endAnchor,collapsed:true,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},attachments:[],places:c.places}));
+ const newDays=result.map(c=>({id:uid(),date:'',anchor:c.anchor,endAnchor:c.endAnchor,collapsed:true,routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},segmentMinutes:{},transferNote:c.transfer||'',attachments:[],places:c.places}));
  newDays.forEach(d=>draftDays.push(d));
  if(!$('tripName').value.trim())$('tripName').value=dest;
  {const stamp=new Date().toLocaleDateString('he-IL');
@@ -1275,14 +1297,18 @@ async function reorganizeTrip(){
   days.forEach((d,i)=>{
    if(d!==days[0])d.anchor=newPlaces[i-1].sleepAt||d.anchor;
    d.endAnchor=i===N-1?d.endAnchor:(newPlaces[i].sleepAt||d.endAnchor);
-   d.places=[...newPlaces[i].list,...newPlaces[i].adds];d.segmentRecommendations={};d.segmentModes={};
+   d.places=[...newPlaces[i].list,...newPlaces[i].adds];d.segmentRecommendations={};d.segmentMinutes={};d.segmentModes={};
   });
   deleteFilesOf(flat.filter((_,i)=>obj.removed.includes(i+1)).map(x=>x.pl));
   openDayIdx=null;renderDays();scheduleAutoSave(0);
-  const doneMsg=`הטיול אורגן מחדש${removedNames.length?` · הוסרו ${removedNames.length} כפילויות`:''}.`;status.textContent=doneMsg;
+  const doneMsg=`הטיול אורגן מחדש${removedNames.length?` · הוסרו ${removedNames.length} כפילויות`:''}.`;let msgSoFar=doneMsg;status.textContent=msgSoFar;
+  if($('aiEnrich').checked){
+   aiBar(true);const er=await enrichDays(days,dest,status);
+   msgSoFar+=er.error?` · השלמת כתובות הופסקה (${er.error})`:` · הושלמו כתובות ל-${er.filled} מקומות`;status.textContent=msgSoFar;
+  }
   if($('aiReorder').checked||$('aiTransport').checked){
    aiBar(true);const r=await arrangeDays(days,{reorder:false,transport:$('aiTransport').checked},status);
-   status.textContent=doneMsg+($('aiTransport').checked?` · המלצות תחבורה: ${r.modesDone}/${days.length} ימים${r.error?` (הופסק: ${r.error})`:''}`:'');
+   status.textContent=msgSoFar+($('aiTransport').checked?` · המלצות תחבורה: ${r.modesDone}/${days.length} ימים${r.error?` (הופסק: ${r.error})`:''}`:'');
   }
   toast('הטיול אורגן מחדש. בדוק את התוצאה');
  }catch(err){status.textContent=err.message||'לא ניתן לארגן מחדש כרגע';toast(status.textContent)}
