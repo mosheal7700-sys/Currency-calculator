@@ -263,3 +263,5 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .route-eta{display:block;font-size:.8rem;font-weight:700;margin-top:2px}
 .transfer-note{background:#fff4e0;border:1px solid #e3b25f;color:#6b4300;border-radius:8px;padding:6px 8px;margin-bottom:8px}
 .eta-note{background:#eef2f7;border:1px solid #c5d0de;color:#273a52;border-radius:8px;padding:6px 8px;margin-bottom:8px}
+
+.eta-edit{margin-top:6px;font-size:.85rem;padding:6px 10px}
