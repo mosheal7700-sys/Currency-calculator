@@ -93,12 +93,14 @@ function navLinks(p){
  const q=mapsQuery(p);if(!q)return '';
  return `<a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}">פתיחה ב-Google Maps</a><a target="_blank" rel="noopener" href="https://waze.com/ul?q=${encodeURIComponent(q)}&navigate=yes">ניווט ב-Waze</a>`;
 }
+// עוגנים כמו „הא זיאנג (Ha Giang, Vietnam)”: לגוגל מפות שולחים את החלק באנגלית
+function anchorQuery(a){const m=String(a||'').match(/\(([^)]*[A-Za-z][^)]*)\)\s*$/);return (m?m[1]:String(a||'')).trim()}
 function routeSegments(day){
- const places=day.places||[];const anchor=(day.anchor||'').trim();const segments=[];
+ const places=day.places||[];const anchor=anchorQuery(day.anchor);const segments=[];
  const placeLabel=p=>p?(p.name||p.searchText||p.address||'מקום ללא שם'):'';
  if(anchor&&places.length)segments.push({fromId:'anchor',toId:places[0].id,from:anchor,to:placeLabel(places[0])});
  for(let i=0;i<places.length-1;i++)segments.push({fromId:places[i].id,toId:places[i+1].id,from:placeLabel(places[i]),to:placeLabel(places[i+1])});
- const endAnchor=(day.endAnchor||'').trim();
+ const endAnchor=anchorQuery(day.endAnchor);
  if(endAnchor&&places.length)segments.push({fromId:places[places.length-1].id,toId:'endAnchor',from:placeLabel(places[places.length-1]),to:endAnchor});
  return segments;
 }
@@ -113,17 +115,12 @@ function fullDayRouteData(day, mode) {
  const places = day.places || [];
  if (!places.length) return { fullUrl: '', fallback: [], waypointCount: 0 };
 
- const label = p => (
-  p.address ||
-  [p.name || p.searchText, p.town].filter(Boolean).join(', ') ||
-  p.searchText ||
-  ''
- ).trim();
+ const label = p => (mapsQuery(p) || p.name || p.searchText || '').trim();
 
  const hasStart = !!(day.anchor || '').trim();
  const hasEnd = !!(day.endAnchor || '').trim();
- const origin = hasStart ? day.anchor.trim() : label(places[0]);
- const destination = hasEnd ? day.endAnchor.trim() : label(places[places.length - 1]);
+ const origin = hasStart ? anchorQuery(day.anchor) : label(places[0]);
+ const destination = hasEnd ? anchorQuery(day.endAnchor) : label(places[places.length - 1]);
  if (!origin || !destination) return { fullUrl: '', fallback: [], waypointCount: 0 };
 
  // תחנות הביניים נשמרות לפי הסדר המקורי של היום.
@@ -245,7 +242,7 @@ function renderRoutePanel(day,di){
 function stopLabel(p){return (mapsQuery(p)||p.name||'').trim()}
 function dayItems(day){
  const places=day.places||[];const a=(day.anchor||'').trim(),e=(day.endAnchor||'').trim();
- return [{id:'anchor',label:a,short:a},...places.map(p=>({id:p.id,label:stopLabel(p),short:p.name||p.searchText||p.address||''})),{id:'endAnchor',label:e,short:e}];
+ return [{id:'anchor',label:anchorQuery(a),short:a},...places.map(p=>({id:p.id,label:stopLabel(p),short:p.name||p.searchText||p.address||''})),{id:'endAnchor',label:anchorQuery(e),short:e}];
 }
 // מקטעי שייט רצופים הם הפלגה אחת: מחזירים את מיקום המקטע בתוך הרצף
 function boatRun(day,a,b){
@@ -966,8 +963,10 @@ async function wikidataSite(place){
  }
  return '';
 }
+const FOREIGN_RE=/[^\u0590-\u05FF\u0000-\u024F\u2000-\u206F\s]/; // אותיות מכתבים אחרים (קירילית, ערבית, קוריאנית וכו') = תקלת יצירה
 function composeName(x){
- const he=String(x.name).trim(),en=String(x.nameEn||'').trim();
+ let he=String(x.name).trim();const en=String(x.nameEn||'').trim();
+ if(FOREIGN_RE.test(he)&&en&&!FOREIGN_RE.test(en))he=en; // שם עברי משובש: משתמשים רק באנגלית
  return en&&en.toLowerCase()!==he.toLowerCase()&&!he.includes(en)?`${he} (${en})`:he;
 }
 function cleanAiDay(d,max){
@@ -1004,7 +1003,8 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep,pr
 הטיול כולו הוא ${total} ימים. כעת בנה את ימים ${from} עד ${to} (${count} ${count===1?'יום':'ימים'}).${lastSleep?` הלילה שלפני יום ${from} ישנו ב: ${lastSleep}; המשך את המסלול משם באופן הגיוני.`:''}${priorSummary?`\nהטיול כבר כולל ימים קודמים (אל תחזור עליהם): \n${priorSummary}\nבנה את ימים ${from}–${to} כהמשך ישיר שלהם.`:''}${plan?`\nתוכנית האזורים שנקבעה לטיול (עקוב אחריה):\n${plan}`:''}${used.length?`\nיעדים שכבר הופיעו ואין לחזור עליהם (גם לא בשם אחר): ${used.slice(-150).join(', ')}.`:''}
 לכל יום: בין ${min} ל-${max} יעדים (אתרים, שכונות, חופים, שווקים או מסעדות מוכרים), בסדר ביקור הגיוני וקרובים גיאוגרפית זה לזה כדי למזער נסיעות.
 לינה: בטיול עירוני (עיר אחת) יש מקום לינה אחד לכל הטיול. בטיול אזורי (כמה ערים או אזורים) החלף אזור לינה רק כשיש הגיון גיאוגרפי ולא בכל יום; ביום מעבר בחר יעדים שנמצאים בדרך אל אזור הלינה החדש. לכל יום ציין startFrom (איפה ישנו בלילה הקודם) ו-sleepAt (איפה ישנים בלילה של אותו יום), כעיר או אזור.
-יום מעבר: אם startFrom רחוק מ-sleepAt (מעל כ-3 שעות נסיעה או טיסה), זה יום מעבר: בחר בו 1–2 יעדים בלבד, ובשדה transfer כתוב משפט קצר עם אמצעי המעבר והזמן המשוער (למשל "טיסה האנוי–דה נאנג, כ-1 ש' 20 ד'"). ביום רגיל השאר transfer ריק.
+יום מעבר: אם startFrom רחוק מ-sleepAt (מעל כ-3 שעות נסיעה או טיסה), זה יום מעבר: בחר בו 1–2 יעדים בלבד, ובשדה transfer כתוב משפט קצר עם אמצעי המעבר והזמן המשוער (למשל "טיסה האנוי–דה נאנג"; בלי זמן, כי הזמנים מחושבים בנפרד). ביום רגיל השאר transfer ריק.
+עוגנים (startFrom, sleepAt, endAt): כתוב כל אחד בפורמט "שם בעברית (English name, Country)", למשל "הא זיאנג (Ha Giang, Vietnam)", כדי שגוגל מפות ימצא אותו. עוגן חייב להיות מקום או עיר אמיתיים שאפשר לחפש במפה, לא תיאור כמו "על הספינה" (בשייט לינה השתמש בשם המפרץ או הנמל).
 יעדים: רק מקומות מסוימים וקיימים בשמם (אתר, חוף, שוק, מסעדה או בית קפה ידועים בשם). אל תציע עסקים כלליים ("מסעדת פירות ים מקומית", "שוק מקומי", "מפעל") ואל תציע אזורים רחבים כיעד.
 שמות: בשדה name כתוב שם בעברית רק אם יש שם עברי מקובל או שאתה בטוח בתעתיק; אחרת כתוב בו את השם באנגלית. בשדה nameEn תמיד השם באנגלית או בשפה המקומית.
 אם המטייל ציין מלון או מקום לינה ספציפי, השתמש בשמו המדויק ב-startFrom/sleepAt. נקודות ההתחלה והסיום, שדה התעופה והמלון הם עוגנים ואסור שיופיעו ברשימת places.
@@ -1324,6 +1324,62 @@ async function reorganizeTrip(){
  finally{go.disabled=false;$('aiBuildGo').disabled=false;aiBar(false)}
 }
 $('aiReorgGo').addEventListener('click',reorganizeTrip);
+async function topUpTrip(){
+ readInputs();
+ const N=Math.max(1,Math.min(4,Math.round(Number($('aiTopUpN').value))||2));
+ const withTransfer=$('aiTopUpTransfer').checked;
+ const days=draftDays.filter(dayHasContent);
+ const isTransfer=d=>!!String(d.transferNote||'').trim()||(d.places||[]).length<=1;
+ let target;
+ if($('aiTopUpScopeAll').checked)target=days.filter(d=>withTransfer||!isTransfer(d));
+ else{
+  const raw=$('aiTopUpDays').value.replace(/[\s]+/g,'');
+  if(!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(raw)){toast('הקלד מספרי ימים, למשל 5 או 4,9 או 3-7');$('aiTopUpDays').focus();return}
+  const nums=new Set();
+  for(const part of raw.split(',')){const [a,b]=part.split('-').map(Number);const hi=b??a;if(hi<a||hi-a>60){toast('טווח ימים לא תקין');return}for(let k=a;k<=hi;k++)nums.add(k)}
+  const bad=[...nums].filter(n=>n<1||n>days.length);
+  if(bad.length){toast(`בטיול ${days.length} ימים. יום לא קיים: ${bad.join(', ')}`);return}
+  target=[...nums].sort((x,y)=>x-y).map(n=>days[n-1]);
+ }
+ if(!target.length){toast('אין ימים מתאימים להוספה');return}
+ const used=days.flatMap(d=>(d.places||[]).map(p=>p.name).filter(Boolean));
+ const usedKeys=new Set(used.map(placeKey));
+ const go=$('aiTopUpGo'),status=$('aiBuildStatus');go.disabled=true;$('aiBuildGo').disabled=true;aiBar(true);
+ const dest=$('aiDest').value.trim()||$('tripName').value.trim()||'הטיול';
+ let added=0,failedDays=0;const touched=[];
+ try{
+  for(let i=0;i<target.length;i++){
+   const d=target[i];
+   status.textContent=`מוסיף יעדים: יום ${days.indexOf(d)+1} (${i+1} מתוך ${target.length})…`;
+   const existing=(d.places||[]).map(p=>p.name||p.searchText).filter(Boolean);
+   const prompt=`אתה מתכנן טיולים מנוסה. טיול: "${dest}". ביום הזה: נקודת התחלה "${d.anchor||'לא צוין'}", נקודת סיום "${d.endAnchor||'לא צוין'}"${d.transferNote?`, ${d.transferNote}`:''}. יעדים קיימים ביום: ${existing.join(', ')||'אין'}.
+הצע בדיוק ${N} יעדים נוספים באותו אזור וקרובים לדרך שבין נקודת ההתחלה לנקודת הסיום, שמתאימים ליום הזה. יעדים מסוימים וקיימים בשמם בלבד (לא עסקים כלליים ולא אזורים רחבים). אל תחזור על אף יעד שכבר בטיול: ${used.slice(-200).join(', ')}.
+name: שם בעברית רק אם אתה בטוח בתעתיק, אחרת באנגלית. nameEn: השם באנגלית או בשפה המקומית. town: אזור, מחוז ומדינה באנגלית.
+החזר JSON בלבד: {"places":[{"name":"","nameEn":"","town":"","notes":"משפט קצר"}]}`;
+   try{
+    const obj=extractJson(await geminiPaced(prompt,{maxTokens:2048,temperature:0.4}));
+    const list=(Array.isArray(obj.places)?obj.places:[]).filter(x=>x&&String(x.name||'').trim()).slice(0,N);
+    let n=0;
+    for(const x of list){
+     const pl=normalizePlace({name:composeName(x),town:String(x.town||'').trim(),notes:String(x.notes||'').trim(),searchText:composeName(x),detailsVisible:true});
+     const k=placeKey(pl.name);if(k&&usedKeys.has(k))continue;usedKeys.add(k);d.places.push(pl);used.push(pl.name);n++;
+    }
+    if(n){added+=n;touched.push(d)}else failedDays++;
+   }catch(err){if(isFatalAi(err))throw err;failedDays++}
+   const idx=draftDays.indexOf(d);if(openDayIdx===null||openDayIdx===idx)renderDays();scheduleAutoSave(0);
+  }
+  if(touched.length&&!$('aiTopUpArrange').checked){
+   status.textContent=`נוספו ${added} יעדים ב-${touched.length} ימים (ללא סידור)${failedDays?` · ב-${failedDays} ימים לא התקבלו יעדים חדשים`:''}`;
+  }else if(touched.length){
+   if($('aiEnrich').checked){aiBar(true);await enrichDays(touched,dest,status)}
+   const r=await arrangeDays(touched,{reorder:true,transport:$('aiTransport').checked},status);
+   status.textContent=`נוספו ${added} יעדים ב-${touched.length} ימים · סדר: ${r.orderDone}/${touched.length}${$('aiTransport').checked?` · המלצות תחבורה: ${r.modesDone}/${touched.length}`:''}${failedDays?` · ב-${failedDays} ימים לא התקבלו יעדים חדשים`:''}${r.error?` · הופסק (${r.error})`:''}`;
+  }else status.textContent=failedDays?'לא התקבלו יעדים חדשים. נסה שוב.':'אין שינוי.';
+  toast(status.textContent);
+ }catch(err){status.textContent=(err.message||'שגיאה')+(added?` · נוספו עד כה ${added} יעדים`:'');toast(status.textContent)}
+ finally{go.disabled=false;$('aiBuildGo').disabled=false;aiBar(false);renderDays();scheduleAutoSave(0)}
+}
+$('aiTopUpGo').addEventListener('click',topUpTrip);
 $('aiFillAddrGo').addEventListener('click',async()=>{
  readInputs();const days=draftDays.filter(dayHasContent);
  const missing=days.reduce((n,d)=>n+(d.places||[]).filter(x=>!String(x.address||'').trim()).length,0);
