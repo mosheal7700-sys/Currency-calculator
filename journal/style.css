@@ -265,3 +265,9 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .eta-note{background:#eef2f7;border:1px solid #c5d0de;color:#273a52;border-radius:8px;padding:6px 8px;margin-bottom:8px}
 
 .eta-edit{margin-top:6px;font-size:.85rem;padding:6px 10px}
+
+.day-step-nav{display:flex;gap:8px;margin-top:8px}.day-step-nav button{flex:1}
+.mode-pick{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:.85rem;flex-wrap:wrap}
+.mode-chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:4px 10px;font-size:1rem;cursor:pointer}
+.mode-chip.on{background:#dbeafe;border-color:#3b82f6}
+.mode-pick small{color:#64748b}
