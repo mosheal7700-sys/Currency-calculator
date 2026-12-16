@@ -271,3 +271,17 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .mode-chip{border:1px solid #cbd5e1;background:#fff;border-radius:999px;padding:4px 10px;font-size:1rem;cursor:pointer}
 .mode-chip.on{background:#dbeafe;border-color:#3b82f6}
 .mode-pick small{color:#64748b}
+
+/* 11.36 */
+.place.access-stop{background:#eaf4ff;border-color:#8ec2f5}
+.place-warn{background:#fff7e0;border:1px solid #f1d68a;border-radius:10px;padding:8px 10px;margin:8px 0;font-size:.9rem}
+.coords-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+.coords-row small{color:#64748b}
+.eta-warn{background:#fff1e6;border-color:#f3b27a;color:#9a3412}
+.coords-note a{color:#1d4ed8}
+.lift-tile{background:#f3ecff}
+
+.ai-points{border:1px solid #dce5f0;border-radius:12px;padding:10px;margin:10px 0;background:#f8fafd}
+.ai-points-title{font-weight:700;margin-bottom:6px}.ai-points-sub{margin:8px 0 4px;color:#475467;font-size:.9rem}
+.ai-lodging-row{display:flex;gap:6px;margin:4px 0}.ai-lodging-row .lg-name{flex:1}.ai-lodging-row .lg-nights{width:72px}
+.anchor-apply{margin-top:6px}.pd-list{max-height:50vh;overflow:auto;margin:8px 0}

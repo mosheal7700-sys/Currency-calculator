@@ -8,7 +8,7 @@
 <title>יומן טיולים</title><link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.35</p></div></header>
+<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.36</p></div></header>
 <main class="wrap">
 <section class="toolbar"><button id="newTripBtn" class="primary">＋ טיול חדש</button><button id="importBtn" class="secondary">ייבוא טיול / שחזור גיבוי</button><button id="backupBtn" class="secondary">גיבוי כל הטיולים</button><input id="attFile" type="file" accept="image/*,application/pdf" multiple hidden><input id="importFile" type="file" accept="application/json,.json,text/html,.html,.htm" hidden></section>
 <div id="sharedNotice" class="notice" hidden></div>
@@ -32,6 +32,12 @@
 <label>יעדים ביום (מקסימום)<input id="aiMax" type="number" min="1" max="10" value="6" inputmode="numeric"></label>
 </div>
 <label>העדפות (אופציונלי)<textarea id="aiPrefs" rows="2" placeholder="לדוגמה: אוכל מקומי, טבע ונופים, קצב רגוע, טיול עם ילדים, לינה בפלרמו"></textarea></label>
+<div class="ai-points"><div class="ai-points-title">נקודות התחלה, לינה וסיום (אופציונלי – מה שתמלא ישולב בטיול)</div>
+<label>נקודת התחלה<input id="aiStartPoint" maxlength="200" placeholder="כתובת, מלון או שדה תעופה, למשל: Noi Bai International Airport, Hanoi"></label>
+<div class="ai-points-sub">מקומות לינה (מלון או כתובת, ומספר לילות אם ידוע):</div>
+<div id="aiLodgings"></div>
+<button type="button" id="aiAddLodging" class="secondary small">＋ הוסף מקום לינה</button>
+<label>נקודת סיום<input id="aiEndPoint" maxlength="200" placeholder="כתובת, מלון או שדה תעופה"></label></div>
 <label class="ai-check"><input id="aiReturn" type="checkbox" checked><span>מלא נקודת סיום לכל יום (הלינה של אותו ערב)</span></label>
 <label class="ai-check"><input id="aiFood" type="checkbox"><span>כלול מסעדות ובתי קפה (ברירת מחדל: לא – Gemini ממציא עסקים שלא קיימים)</span></label>
 <label class="ai-check"><input id="aiEnrich" type="checkbox" checked><span>אחרי היצירה, השלם אוטומטית כתובות לכל יעד (קריאה נוספת לכל יום)</span></label>
@@ -39,7 +45,7 @@
 <label class="ai-check"><input id="aiTransport" type="checkbox" checked><span>הוסף המלצות תחבורה</span></label>
 <label id="aiModeRow" hidden>ימים קיימים בטיול
 <select id="aiMode"><option value="append">הוסף את הימים החדשים בסוף</option><option value="replace">החלף את הימים הקיימים</option></select></label>
-<div id="aiReorgRow" hidden><p class="ai-builder-intro">טיול שכבר נבנה ויש בו חזרות או אזורים מעורבבים? Gemini יחלק מחדש את כל המקומות בין הימים לפי אזורים, יסיר כפילויות ויוכל להשלים יעדים חדשים. תוצג תצוגה מקדימה לאישור לפני החלה.</p><label class="ai-check"><input id="aiReorgFill" type="checkbox" checked><span>השלם יעדים חדשים בימים שיש בהם פחות מהמינימום</span></label><button id="aiReorgGo" type="button" class="secondary">🧭 ארגן מחדש את כל הטיול</button><button id="aiUndoReorg" type="button" class="secondary" hidden>↩ בטל את הארגון האחרון</button> <button id="aiRemoveFoodGo" type="button" class="secondary">🧹 הסר מסעדות ובתי קפה מהטיול</button> <button id="aiFillAddrGo" type="button" class="secondary">📍 השלם כתובות חסרות בכל הטיול</button>
+<div id="aiReorgRow" hidden><p class="ai-builder-intro">טיול שכבר נבנה ויש בו חזרות או אזורים מעורבבים? Gemini יחלק מחדש את כל המקומות בין הימים לפי אזורים, יסיר כפילויות ויוכל להשלים יעדים חדשים. תוצג תצוגה מקדימה לאישור לפני החלה.</p><label class="ai-check"><input id="aiReorgFill" type="checkbox" checked><span>השלם יעדים חדשים בימים שיש בהם פחות מהמינימום</span></label><button id="aiReorgGo" type="button" class="secondary">🧭 ארגן מחדש את כל הטיול</button><button id="aiUndoReorg" type="button" class="secondary" hidden>↩ בטל את הארגון האחרון</button> <button id="aiRemoveFoodGo" type="button" class="secondary">🧹 הסר מסעדות ובתי קפה מהטיול</button> <button id="aiFillAddrGo" type="button" class="secondary">📍 השלם כתובות חסרות בכל הטיול</button><button id="aiAccessGo" type="button" class="secondary">🎯 מצא נקודות גישה ליעדים כלליים (נהר, כפר, הר, מזח)</button>
 <div class="ai-topup"><label>הוסף <input id="aiTopUpN" type="number" min="1" max="4" value="2" inputmode="numeric" style="width:4.5em;display:inline-block"> יעדים חדשים:</label>
 <label class="ai-check"><input type="radio" name="aiTopUpScope" id="aiTopUpScopeDays" value="days" checked><span>ליום / ימים: <input id="aiTopUpDays" type="text" inputmode="numeric" dir="ltr" placeholder="לדוגמה 5 או 4,9 או 3-7" style="width:11em;display:inline-block"></span></label>
 <label class="ai-check"><input type="radio" name="aiTopUpScope" id="aiTopUpScopeAll" value="all"><span>לכל יום</span></label>
