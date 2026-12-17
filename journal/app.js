@@ -110,7 +110,7 @@ function placeWarnings(p,day){
  if(day&&dayOutlierIds(day).has(p.id))w.push('המקום נראה רחוק משאר היעדים באותו יום, ייתכן שזוהה לא נכון');
  return w;
 }
-const ACCESS_LABEL={pier:{icon:'⚓',start:'מזח – יציאה לשייט',end:'מזח – עגינה בסיום השייט'},cablecar:{icon:'🚠',start:'תחנת רכבל – יציאה',end:'תחנת רכבל – חזרה'}};
+const ACCESS_LABEL={pier:{icon:'⚓',start:'מזח – יציאה לשייט',end:'מזח – עגינה בסיום השייט'},cablecar:{icon:'🚠',start:'תחנת רכבל – יציאה',end:'תחנת רכבל – חזרה'},airport:{icon:'✈️',start:'שדה תעופה – המראה',end:'שדה תעופה – נחיתה'}};
 function accessStopPlace(type,name,role,forName,town){
  const L=ACCESS_LABEL[type];
  return normalizePlace({name:`${L.icon} ${L[role]} (${name})`,searchText:name,town:town||'',notes:`נקודת ${role==='start'?'יציאה':'חזרה'} עבור ${forName}`,detailsVisible:true,accessStop:type,accessRole:role});
@@ -140,7 +140,7 @@ function forceAccessModes(day,rec,mins){
   if(!pl[k].accessStop||pl[k].accessRole!=='start')continue;
   let j=k+1;while(j<pl.length&&!(pl[j].accessStop===pl[k].accessStop&&pl[j].accessRole==='end'))j++;
   if(j>=pl.length)continue;
-  const mode=pl[k].accessStop==='pier'?'boat':'lift';
+  const mode=pl[k].accessStop==='pier'?'boat':pl[k].accessStop==='airport'?'flight':'lift';
   for(let t=k;t<j;t++){const key=`${pl[t].id}__${pl[t+1].id}`;rec[key]=mode;if(mins)delete mins[key]}
  }
 }
@@ -824,7 +824,9 @@ async function exportTrip(t){
  downloadBlob(f.blob,f.fileName);toast('קובץ HTML נוצר. הוא כולל את פרטי הטיול וקישור לפתיחתו באפליקציה.');
 }
 function normalizeImportedTripBase(t){
- if(Array.isArray(t.days))return {...t,id:uid(),days:t.days.map(d=>({...d,id:uid(),routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},places:(d.places||[]).map(normalizePlace)}))};
+ if(Array.isArray(t.days))return {...t,id:uid(),days:t.days.map(d=>{const nd={...d,id:uid(),routeCollapsed:typeof d.routeCollapsed==='boolean'?d.routeCollapsed:true,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},segmentMinutes:d.segmentMinutes||{},places:(d.places||[]).map(normalizePlace)};
+  if(nd.places.some(x=>x.accessStop))forceAccessModes(nd,nd.segmentRecommendations,nd.segmentMinutes); // מזח, רכבל או שדה תעופה בקובץ מיובא
+  return nd})};
  return {...t,id:uid(),days:[{id:uid(),date:'',routeCollapsed:true,transportModes:{walking:true,driving:true,transit:true},publicTransit:true,segmentModes:{},segmentRecommendations:{},places:(t.places||[]).map(normalizePlace)}]};
 }
 function normalizeImportedTrip(t,keepFiles=false){
@@ -1400,6 +1402,146 @@ async function buildTripWithAI(){
  document.querySelector('.day-summary')?.scrollIntoView({behavior:'smooth',block:'start'});
 }
 // משלים כתובת ואתר ליעדים של כל יום בקריאה אחת ליום (פחות בקשות מזיהוי יעד-יעד).
+
+// ===== טופס "בקשה מפורטת לתכנון בשיחה": מייצר טקסט שמדביקים בשיחה עם Claude, והתשובה היא קובץ טיול לייבוא =====
+const BRIEF_KEY='travelJournalBriefV1';
+const BRIEF_FIELDS=[
+ {h:'הטיול'},
+ {id:'dest',label:'יעד / תיאור הטיול',type:'text',ph:'לדוגמה: וייטנאם – מצפון לדרום, כולל הא ג׳יאנג, שייט והוי אן'},
+ {id:'days',label:'מספר ימים',type:'number',ph:'24'},
+ {id:'start',label:'תאריך התחלה (אם ידוע)',type:'date'},
+ {id:'travelers',label:'מטיילים (מספר, הרכב, גילאי ילדים)',type:'text',ph:'לדוגמה: זוג, בני 50'},
+ {h:'נקודות התחלה, לינה וסיום'},
+ {id:'startPoint',label:'נקודת התחלה',type:'text',ph:'כתובת, מלון או שדה תעופה'},
+ {id:'lodgings',type:'rows',label:'מקומות לינה שכבר נקבעו (מלון או כתובת, ומספר לילות)'},
+ {id:'endPoint',label:'נקודת סיום',type:'text',ph:'כתובת, מלון או שדה תעופה'},
+ {id:'booked',label:'הזמנות קיימות (טיסות, סיורים, מלונות) עם תאריכים',type:'textarea',ph:'לדוגמה: טיסה להאנוי ב-10.3 בשעה 14:00'},
+ {h:'סגנון וקצב'},
+ {id:'pace',label:'קצב',type:'select',opts:['מאוזן','רגוע (מעט יעדים, הרבה זמן חופשי)','עמוס (מקסימום חוויות)']},
+ {id:'maxDrive',label:'מקסימום שעות נסיעה ליום',type:'number',ph:'6'},
+ {id:'likes',label:'מה אוהבים',type:'textarea',ph:'טבע, כפרים, שווקים, היסטוריה, צילום, אוכל מקומי…'},
+ {id:'avoid',label:'ממה להימנע',type:'textarea',ph:'אתרים תיירותיים מדי, ימי נסיעה ארוכים, פעילות מסוכנת…'},
+ {id:'food',label:'אוכל והגבלות',type:'text',ph:'כשר, צמחוני, אלרגיות; האם לכלול המלצות למסעדות (ברירת מחדל: לא)'},
+ {h:'תחבורה וליווי'},
+ {id:'modes',type:'checks',label:'אמצעי תחבורה מותרים',opts:['רכב שכור עם נהג','רכב שכור בנהיגה עצמית','אופנוע עם נהג מקומי','אופנוע בנהיגה עצמית','אוטובוס / רכבת','טיסות פנים','שייט','רכבל']},
+ {id:'moto',label:'רישיון נהיגה על אופנוע',type:'select',opts:['אין','יש, בתוקף בינלאומי','לא רלוונטי']},
+ {id:'guide',label:'ליווי מדריך או נהג מקומי',type:'select',opts:['אם נדרש או מומלץ בנקודות קשות','רק כשחובה','מעדיף לטייל לבד'] },
+ {id:'fitness',label:'כושר והליכה',type:'select',opts:['בינוני (עד 4 שעות הליכה ביום)','גבוה (טרק יום מלא)','נמוך (מינימום הליכה)']},
+ {h:'אילוצים'},
+ {id:'season',label:'עונה / חודש',type:'text',ph:'לדוגמה: מרץ'},
+ {id:'budget',label:'תקציב',type:'select',opts:['בינוני','חסכוני','גבוה']},
+ {id:'free',label:'זמן פנוי בכל יום',type:'select',opts:['קצת גמישות','הרבה זמן פנוי','יום מלא']},
+ {id:'notes',label:'הערות חופשיות',type:'textarea',ph:'כל דבר נוסף שחשוב לדעת'}
+];
+function briefValues(){
+ const o={};const box=document.querySelector('.brief-box');if(!box)return o;
+ BRIEF_FIELDS.forEach(f=>{
+  if(!f.id)return;
+  if(f.type==='rows')o[f.id]=[...box.querySelectorAll('.br-row')].map(r=>({name:r.querySelector('.br-n').value.trim(),nights:r.querySelector('.br-l').value.trim()})).filter(x=>x.name);
+  else if(f.type==='checks')o[f.id]=[...box.querySelectorAll(`[data-chk="${f.id}"]:checked`)].map(c=>c.value);
+  else o[f.id]=(box.querySelector(`[data-f="${f.id}"]`)?.value||'').trim();
+ });
+ return o;
+}
+function briefPrompt(v){
+ const L=[];const add=(k,x)=>{if(x&&String(x).trim())L.push(`- ${k}: ${x}`)};
+ add('יעד',v.dest);add('מספר ימים',v.days);add('תאריך התחלה',v.start);add('מטיילים',v.travelers);
+ add('נקודת התחלה',v.startPoint);
+ if(v.lodgings.length)add('מקומות לינה שכבר נקבעו',v.lodgings.map((x,i)=>`${i+1}) ${x.name}${x.nights?` – ${x.nights} לילות`:''}`).join('; '));
+ add('נקודת סיום',v.endPoint);add('הזמנות קיימות',v.booked);
+ add('קצב',v.pace);add('מקסימום שעות נסיעה ליום',v.maxDrive);add('מה אוהבים',v.likes);add('ממה להימנע',v.avoid);add('אוכל והגבלות',v.food);
+ add('אמצעי תחבורה מותרים',v.modes.join(', '));add('רישיון אופנוע',v.moto);add('ליווי מדריך או נהג',v.guide);add('כושר והליכה',v.fitness);
+ add('עונה / חודש',v.season);add('תקציב',v.budget);add('זמן פנוי ביום',v.free);add('הערות',v.notes);
+ return `אני מבקש ממך לתכנן טיול מפורט ולהחזיר אותו כקובץ שאפשר לייבא לאפליקציית יומן הטיולים שלי.
+
+## פרטי הבקשה
+${L.join('\n')}
+
+## איך לעבוד
+1. אם חסר פרט שבלעדיו אי אפשר לתכנן (למשל מספר הימים או היעד), שאל לכל היותר 3 שאלות קצרות. אחרת התחל לתכנן בלי לשאול.
+2. השתמש בחיפוש ברשת (אם זמין לך) כדי לוודא נקודות קריטיות: מזחים ונקודות יציאה לשייט, תחנות רכבל, שדות תעופה וטרמינלים, שעות פעילות, היתרים ודרישות כניסה, ומצב הדרכים והעונה. מה שלא הצלחת לאמת סמן במפורש בהערות של המקום עם "⚠️ לא אומת".
+3. תכנן לפי תקציב זמן ולא לפי מספר יעדים. לכל יום חשב שעות נסיעה, משך ביקור בכל אתר, ארוחות ומנוחה. אל תחרוג ממקסימום שעות הנסיעה שציינתי. ביום מעבר ארוך השאר יעד אחד או שניים, ואל תמלא ימים ביעדים רק כדי להגיע למספר. סמן בהערות מה חובה ומה אופציונלי.
+4. סדר את הימים בהיגיון גיאוגרפי, בלי חזרות הלוך ושוב. הלינה בלילה נקבעת בעוגן של סוף היום ושל תחילת היום הבא. אם ציינתי מקומות לינה, השתמש בשמם המדויק כעוגנים וכבד את מספר הלילות. אם ציינתי נקודת התחלה או סיום, הם העוגן הראשון והאחרון.
+5. אל תכלול מסעדות ובתי קפה אלא אם ביקשתי, ואל תמציא עסקים, מלונות או כתובות. אם אינך בטוח במקום, אל תכלול אותו.
+6. ליעדים שאין להם נקודה אחת במפות (נהר, אגם, מפרץ, עמק, מעבר הרים, הר, כפר) קבע נקודת גישה אמיתית וקיימת (מזח, חניה, תצפית, כניסה, תחנת רכבל) וכתוב אותה בשדה address ובהערות.
+7. נקודות קושי בגישה: לכל מקום או יום שהגישה אליו מוגבלת (דרך לא סלולה, אופנוע, הליכה, טרק, שייט, רכבל, עונת גשמים או מפולות, היתרים) כתוב בהערות של המקום ושל היום את סוג הגישה, אם מומלץ או נדרש מדריך או נהג מקומי, מה כדאי לברר מראש, ו"⚠️" בתחילת ההערה. אתה לא רשות בטיחות: ניסח כהמלצה לבדיקה מול מפעיל מקומי.
+8. שייט, רכבל וטיסה פרק לתחנות נפרדות ברשימת המקומות של היום (מבנה בהמשך): לפני רצף יעדי שייט מזח יציאה ואחריו מזח עגינה, לפני יעד שמגיעים אליו ברכבל תחנת הרכבל התחתונה ואחריו תחנת חזרה, ולכל טיסה שדה תעופה להמראה (עם הטרמינל המתאים) ושדה תעופה לנחיתה. שדה תעופה אינו יעד לביקור, הוא רק תחנת טיסה.
+9. אל תכתוב זמני נסיעה או מסלולים בין המקומות. האפליקציה מחשבת אותם בעצמה.
+
+## פורמט הקובץ
+החזר קובץ JSON אחד בלבד (בלי טקסט בתוכו), בשם ASCII כמו trip-vietnam.json, בפורמט הבא:
+{
+ "format":"travel-journal-trip-v2",
+ "trip":{
+  "name":"שם הטיול בעברית",
+  "start":"YYYY-MM-DD או ריק",
+  "end":"YYYY-MM-DD או ריק",
+  "notes":"סיכום הבקשה, טיפים כלליים ורשימת נקודות הקושי העיקריות",
+  "days":[
+   {
+    "date":"YYYY-MM-DD או ריק",
+    "anchor":"נקודת תחילת היום: עברית (English name, City, Country)",
+    "endAnchor":"נקודת סוף היום (הלינה) באותו פורמט; ביום האחרון נקודת הסיום",
+    "sleepAt":"כמו endAnchor",
+    "transferNote":"משפט קצר ביום מעבר ארוך (בלי זמנים), אחרת ריק",
+    "places":[
+     {
+      "name":"שם בעברית (English name)",
+      "searchText":"English name",
+      "town":"Area, Province, Country",
+      "address":"כתובת או אזור באנגלית, או נקודת הגישה",
+      "notes":"1–2 משפטים בעברית: למה כדאי, מה לעשות, משך ביקור, וקושי בגישה אם יש",
+      "website":"כתובת אתר רשמי אם ידועה, אחרת ריק",
+      "detailsVisible":true
+     }
+    ]
+   }
+  ]
+ }
+}
+תחנות שייט, רכבל וטיסה הן אותם אובייקטים של מקום עם שני שדות נוספים:
+- מזח: "name":"⚓ מזח – יציאה לשייט (Bai Chay Tourist Wharf)" או "⚓ מזח – עגינה בסיום השייט (…)", "accessStop":"pier"
+- רכבל: "name":"🚠 תחנת רכבל – יציאה (…)" או "🚠 תחנת רכבל – חזרה (…)", "accessStop":"cablecar"
+- טיסה: "name":"✈️ שדה תעופה – המראה (Da Nang International Airport, Terminal 1)" או "✈️ שדה תעופה – נחיתה (…)", "accessStop":"airport"
+בכל אחד גם "accessRole":"start" (יציאה, המראה) או "end" (עגינה, חזרה, נחיתה), ו-"searchText" באנגלית.
+כללים: שמות אתרים בעברית רק כשאתה בטוח בתעתיק, אחרת באנגלית בלבד; כל המקומות עם town ו-address באנגלית; הקובץ חייב להיות JSON תקין בקידוד UTF-8.
+
+## מסירה
+צור את הקובץ בפועל (למשל בכלי יצירת קבצים) ושלח אותו אליי, ובצ'אט כתוב סיכום קצר: מסלול האזורים, נקודות הקושי המרכזיות, ומה לא אומת. אם אין לך אפשרות ליצור קבצים, כתוב את ה-JSON בבלוק קוד אחד בלי טקסט נוסף, ואם הוא ארוך מדי חלק אותו לפי ימים והמשך כשאבקש.`;
+}
+function openBriefForm(){
+ if(document.querySelector('.brief-box'))return;
+ let saved={};try{saved=JSON.parse(localStorage.getItem(BRIEF_KEY)||'{}')}catch{}
+ const ov=document.createElement('div');ov.className='cs-overlay';
+ const body=BRIEF_FIELDS.map(f=>{
+  if(f.h)return `<h4 class="br-h">${esc(f.h)}</h4>`;
+  const lab=`<span>${esc(f.label)}</span>`;
+  if(f.type==='textarea')return `<label class="br-f">${lab}<textarea data-f="${f.id}" rows="2" placeholder="${esc(f.ph||'')}">${esc(saved[f.id]||'')}</textarea></label>`;
+  if(f.type==='select')return `<label class="br-f">${lab}<select data-f="${f.id}">${f.opts.map(o=>`<option ${saved[f.id]===o?'selected':''}>${esc(o)}</option>`).join('')}</select></label>`;
+  if(f.type==='checks')return `<div class="br-f">${lab}<div class="br-checks">${f.opts.map(o=>`<label class="ai-check"><input type="checkbox" data-chk="${f.id}" value="${esc(o)}" ${(saved[f.id]||[]).includes(o)?'checked':''}><span>${esc(o)}</span></label>`).join('')}</div></div>`;
+  if(f.type==='rows')return `<div class="br-f">${lab}<div class="br-rows" id="br-${f.id}"></div><button type="button" class="secondary small" data-br-add>＋ הוסף שורה</button></div>`;
+  return `<label class="br-f">${lab}<input type="${f.type}" data-f="${f.id}" placeholder="${esc(f.ph||'')}" value="${esc(saved[f.id]||'')}"></label>`;
+ }).join('');
+ ov.innerHTML=`<div class="cs-box brief-box" role="dialog" aria-modal="true"><h3>📝 בקשה מפורטת לתכנון בשיחה</h3><p class="br-intro">מלא מה שרלוונטי (הכול אופציונלי חוץ מהיעד). אחרי זה לחץ "העתק", הדבק בשיחה עם Claude וקבל קובץ טיול לייבוא. הטקסט כולל גם את ההוראות והמבנה, ולכן הוא עובד בשיחה חדשה.</p><div class="br-body">${body}</div><textarea class="br-out" readonly rows="5" hidden></textarea><div class="cs-actions"><button type="button" class="primary" data-br-copy>📋 העתק בקשה לשיחה</button><button type="button" class="secondary" data-br-close>סגור</button></div></div>`;
+ document.body.appendChild(ov);
+ const rowsHost=ov.querySelector('#br-lodgings');
+ const addRow=(n='',l='')=>{const d=document.createElement('div');d.className='br-row ai-lodging-row';d.innerHTML='<input class="br-n" placeholder="שם מלון או כתובת"><input class="br-l" type="number" min="1" max="60" placeholder="לילות"><button type="button" class="secondary small br-x" aria-label="הסר">✕</button>';d.querySelector('.br-n').value=n;d.querySelector('.br-l').value=l;rowsHost.appendChild(d)};
+ (saved.lodgings&&saved.lodgings.length?saved.lodgings:[{name:'',nights:''}]).forEach(x=>addRow(x.name,x.nights));
+ ov.addEventListener('click',async e=>{
+  if(e.target.closest('[data-br-add]'))addRow();
+  const x=e.target.closest('.br-x');if(x){if(rowsHost.children.length>1)x.closest('.br-row').remove();else x.closest('.br-row').querySelectorAll('input').forEach(i=>i.value='')}
+  if(e.target.closest('[data-br-close]'))ov.remove();
+  if(e.target.closest('[data-br-copy]')){
+   const v=briefValues();
+   if(!v.dest){toast('כתוב לפחות יעד או תיאור לטיול');ov.querySelector('[data-f="dest"]').focus();return}
+   try{localStorage.setItem(BRIEF_KEY,JSON.stringify(v))}catch{}
+   const text=briefPrompt(v);const out=ov.querySelector('.br-out');out.hidden=false;out.value=text;
+   try{await navigator.clipboard.writeText(text);toast('הבקשה הועתקה. הדבק אותה בשיחה חדשה עם Claude')}
+   catch{out.focus();out.select();toast('סמן והעתק את הטקסט שמופיע למטה')}
+  }
+ });
+}
+$('briefBtn').addEventListener('click',openBriefForm);
 // ===== נקודות התחלה, לינה וסיום בבנייה האוטומטית =====
 function addLodgingRow(name='',nights=''){
  const row=document.createElement('div');row.className='ai-lodging-row';
