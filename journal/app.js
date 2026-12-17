@@ -98,7 +98,7 @@ function kmBetween(a,b){const R=6371,t=x=>x*Math.PI/180,dl=t(b.lat-a.lat),dg=t(b
 function parseAccess(h){const m=String(h||'').match(/^\s*(pier|cablecar|parking|viewpoint|entrance)\s*[|:]\s*(.+)$/i);return m?{type:m[1].toLowerCase(),name:m[2].trim()}:null}
 const GENERIC_RE=/\b(river|lake|bay|valley|pass|plateau|mountain|mountains|mount|village|old quarter|delta|archipelago|canyon|gorge|forest|national park|waterfall)\b|(^|\s)(נהר|אגם|מפרץ|עמק|מעבר|הר|הרי|כפר|רובע|שמורת|קניון)(\s|$)/i;
 function isGenericPlace(p){
- if(!p||p.accessStop||p.accessName||(p.coords&&p.coords.src==='paste'))return false;
+ if(!p||p.verified||p.accessStop||p.accessName||(p.coords&&p.coords.src==='paste'))return false;
  return GENERIC_RE.test(`${p.name||''} ${p.searchText||''}`);
 }
 // מקום שרחוק מאוד משאר מקומות היום (לפי קואורדינטות משוערות) = כנראה טעות זיהוי
@@ -111,7 +111,7 @@ function dayOutlierIds(day){
 function placeWarnings(p,day){
  const w=[];
  if(isGenericPlace(p))w.push('יעד כללי (נהר, אגם, עמק, כפר וכו\'): מפות עלולה לבחור נקודה שרירותית. כדאי להזין נקודת גישה או להדביק מיקום ממפות');
- if(day&&dayOutlierIds(day).has(p.id))w.push('המקום נראה רחוק משאר היעדים באותו יום, ייתכן שזוהה לא נכון');
+ if(day&&!p.verified&&dayOutlierIds(day).has(p.id))w.push('המקום נראה רחוק משאר היעדים באותו יום, ייתכן שזוהה לא נכון');
  return w;
 }
 const ACCESS_LABEL={pier:{icon:'⚓',start:'מזח – יציאה לשייט',end:'מזח – עגינה בסיום השייט'},cablecar:{icon:'🚠',start:'תחנת רכבל – יציאה',end:'תחנת רכבל – חזרה'},airport:{icon:'✈️',start:'שדה תעופה – המראה',end:'שדה תעופה – נחיתה'}};
@@ -628,7 +628,7 @@ function renderPlace(p,di,pi){
     </label>
     <div class="place-grid"><label>יישוב / עיר<input data-place-field="town" data-day="${di}" data-place-index="${pi}" value="${esc(p.town)}" placeholder="עיר או יישוב"></label><label>אתר המקום (קישור) <button type="button" class="secondary small" data-paste-site="${di}-${pi}">📋 הדבק</button><input type="url" inputmode="url" dir="ltr" data-place-field="website" data-day="${di}" data-place-index="${pi}" value="${esc(p.website||'')}" placeholder="https://…"></label></div>
     <label>כתובת${p.addressApprox?' (משוערת – אזור, לא כתובת רחוב)':''}<input data-place-field="address" data-day="${di}" data-place-index="${pi}" value="${esc(p.address)}" placeholder="כתובת, אם ידועה"></label>
-    ${warns.length?`<div class="place-warn">⚠️ ${warns.map(esc).join('<br>⚠️ ')}</div>`:''}
+    ${warns.length?`<div class="place-warn">⚠️ ${warns.map(esc).join('<br>⚠️ ')}<br><button type="button" class="secondary small" data-verify-place="${di}-${pi}">✔ אימתתי את המיקום, הסר אזהרה</button></div>`:''}
     <label>נקודת גישה (מזח, חניה, תצפית, תחנת רכבל), אם המקום עצמו אינו נקודה במפה<input data-place-field="accessName" data-day="${di}" data-place-index="${pi}" value="${esc(p.accessName||'')}" placeholder="למשל Sapa Cable Car Station"></label>
     <div class="coords-row"><button type="button" class="secondary small" data-paste-coords="${di}-${pi}">📍 הדבק קישור או קואורדינטות ממפות</button>${p.coords?`<small>${p.coords.src==='paste'?'מיקום מדויק שהודבק':'קואורדינטות משוערות (AI)'}: ${p.coords.lat}, ${p.coords.lng}</small>${p.coords.src==='paste'?`<button type="button" class="secondary small" data-clear-coords="${di}-${pi}">נקה</button>`:''}`:''}</div>
     <label>הערות אישיות לטיול<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2">${esc(p.notes)}</textarea></label>
@@ -1948,6 +1948,8 @@ $('days').addEventListener('click',e=>{
    readInputs();const pl=draftDays[d]?.places[pp];if(pl){pl.coords=c;renderDays();scheduleAutoSave(0);toast('המיקום הודבק ויישמש לכל המסלולים של המקום')}};
   (navigator.clipboard?.readText?navigator.clipboard.readText():Promise.reject()).then(apply).catch(()=>{const t=prompt('הדבק כאן קישור ממפות או קואורדינטות (lat, lng):');if(t)apply(t)});
   return}
+ const verBtn=e.target.closest('[data-verify-place]');
+ if(verBtn){const [d,pp]=verBtn.dataset.verifyPlace.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(pl){pl.verified=true;renderDays();scheduleAutoSave(0)}return}
  const clrBtn=e.target.closest('[data-clear-coords]');
  if(clrBtn){const [d,pp]=clrBtn.dataset.clearCoords.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(pl){delete pl.coords;renderDays();scheduleAutoSave(0)}return}
  const pasteBtn=e.target.closest('[data-paste-site]');
