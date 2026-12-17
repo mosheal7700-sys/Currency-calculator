@@ -87,6 +87,10 @@ function closeEditor(){
 function parseCoords(lat,lng,src){lat=Number(lat);lng=Number(lng);if(!isFinite(lat)||!isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180||(lat===0&&lng===0))return null;return {lat:+lat.toFixed(6),lng:+lng.toFixed(6),src:src||'ai'}}
 function parseCoordsText(t){
  t=String(t||'').trim();
+ const mapy=t.match(/[?&]x=(-?\d+(?:\.\d+)?)&y=(-?\d+(?:\.\d+)?)/)||null; // Mapy.com: x=אורך, y=רוחב
+ if(mapy)return parseCoords(mapy[2],mapy[1],'paste');
+ const osm=t.match(/mlat=(-?\d+(?:\.\d+)?)&mlon=(-?\d+(?:\.\d+)?)/)||t.match(/#map=\d+\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/); // OpenStreetMap
+ if(osm)return parseCoords(osm[1],osm[2],'paste');
  const m=t.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/)||t.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/)||t.match(/[?&](?:q|query|ll|destination)=(-?\d+(?:\.\d+)?)[,\s]+(-?\d+(?:\.\d+)?)/)||t.match(/^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/);
  return m?parseCoords(m[1],m[2],'paste'):null;
 }
