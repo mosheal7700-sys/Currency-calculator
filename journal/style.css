@@ -296,3 +296,10 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 /* 11.43 */
 .ai-brief-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;font-size:.9rem}
 .ai-brief-line #aiBriefInfo{color:var(--muted,#667)}
+
+/* 11.44 */
+.ai-tools-safe{border:1px solid #9ad2a8;background:#eefaf1;border-radius:10px;padding:10px;margin:8px 0}
+.ai-tools-title{font-weight:700;margin-bottom:6px;font-size:.9rem}
+.ai-tools-app{border:1px dashed #d9a;border-radius:10px;padding:8px 10px;margin:8px 0}
+.ai-tools-app>summary{cursor:pointer;font-weight:700;font-size:.9rem}
+.ai-from-file{color:#8a4b00;background:#fff4dc;border-radius:8px;padding:6px 8px;font-size:.85rem}

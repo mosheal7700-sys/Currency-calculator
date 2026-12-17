@@ -73,7 +73,7 @@ function render(){
 function openEditor(t=null){
  editingId=t?.id||null;
  draftDays=clone(t?.days||[]);let foundOpen=false;draftDays.forEach(d=>{if(!d.collapsed&&!foundOpen)foundOpen=true;else d.collapsed=true});
- $('aiBuilder').hidden=true;$('aiBuildToggle').setAttribute('aria-expanded','false');$('aiBuildStatus').textContent='';$('aiDest').value='';openDayIdx=null;attOpen.clear();draftTripObj={attachments:clone(t?.attachments||[]),aiRequest:t?.aiRequest||null};reorgSnapshot=null;setTimeout(()=>{try{syncUndoReorg()}catch{}},0);document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
+ $('aiBuilder').hidden=true;$('aiBuildToggle').setAttribute('aria-expanded','false');$('aiBuildStatus').textContent='';$('aiDest').value='';openDayIdx=null;attOpen.clear();draftTripObj={attachments:clone(t?.attachments||[]),aiRequest:t?.aiRequest||null,fromFile:!!t?.fromFile};reorgSnapshot=null;setTimeout(()=>{try{syncUndoReorg()}catch{}},0);document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
  $('tripName').value=t?.name||'';$('tripStart').value=t?.start||'';$('tripEnd').value=t?.end||'';$('tripNotes').value=t?.notes||'';lastAutoEnd=(validISO(t?.start)&&draftDays.length&&t?.end===addDaysISO(t.start,draftDays.length-1))?t.end:'';applyDates();
  $('tripDetailsFields').hidden=true;$('tripDetailsToggle').textContent='＋ פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','false');renderDays();$('editor').hidden=false;document.body.classList.add('editing-trip');$('editor').scrollIntoView({behavior:'smooth',block:'start'});
  if(!t){addDay(true)}
@@ -686,7 +686,7 @@ function addPlace(di){
 }
 function buildDraftTrip(){
  readInputs();
- return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],aiRequest:draftTripObj.aiRequest||null,days:draftDays.map(d=>({id:d.id||uid(),attachments:d.attachments||[],date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},segmentMinutes:d.segmentMinutes||{},segmentManualMinutes:d.segmentManualMinutes||{},segmentUserModes:d.segmentUserModes||{},sleepAt:d.sleepAt||'',transferNote:d.transferNote||'',places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
+ return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],aiRequest:draftTripObj.aiRequest||null,fromFile:!!draftTripObj.fromFile,days:draftDays.map(d=>({id:d.id||uid(),attachments:d.attachments||[],date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},segmentMinutes:d.segmentMinutes||{},segmentManualMinutes:d.segmentManualMinutes||{},segmentUserModes:d.segmentUserModes||{},sleepAt:d.sleepAt||'',transferNote:d.transferNote||'',places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
 }
 function persistDraft(showStatus=false){
  if(!$('editor')||$('editor').hidden)return;
@@ -850,7 +850,7 @@ async function shareTrip(t){
 // קובץ JSON לשיחה עם Claude: אותו פורמט של הייבוא, כולל כל התיקונים הידניים, עם הוראות עריכה
 function exportTripJson(t){
  const trip=tripForTransfer(t);
- const obj={format:'travel-journal-trip-v2',claudeInstructions:'זהו טיול מיומן הטיולים, כולל תיקונים ידניים שנעשו באפליקציה. ערוך רק מה שביקשתי. החזר קובץ JSON אחד באותו מבנה בדיוק. שמור כל שדה קיים כפי שהוא, במיוחד id של מקומות, segmentRecommendations, segmentUserModes, segmentManualMinutes, sleepAt, coords, accessHint, accessName, accessStop, accessRole ו-verified. מקום חדש שתוסיף: בלי id. אל תוסיף זמני נסיעה. שמור על הפורמט של תחנות מזח, רכבל ושדה תעופה. ⚠️ רק לקושי גישה או למידע שלא אומת. בסוף כתוב סיכום קצר של מה שהשתנה.',trip};
+ const obj={format:'travel-journal-trip-v2',claudeInstructions:'זהו טיול מיומן הטיולים, כולל תיקונים ידניים שנעשו באפליקציה. ערוך רק מה שביקשתי. החזר קובץ JSON אחד באותו מבנה בדיוק. שמור כל שדה קיים כפי שהוא, במיוחד id של מקומות, segmentRecommendations, segmentUserModes, segmentManualMinutes, sleepAt, coords, accessHint, accessName, accessStop, accessRole ו-verified. מקום חדש שתוסיף: בלי id. אל תוסיף זמני נסיעה. שמור על הפורמט של תחנות מזח, רכבל ושדה תעופה. כשמבקשים להוסיף ימים: מקם אותם במיקום הגיאוגרפי הנכון בטיול, עדכן את הלינה והעוגנים של הימים השכנים אם צריך, אל תשנה ימים אחרים, והחזר את כל הטיול. ⚠️ רק לקושי גישה או למידע שלא אומת. בסוף כתוב סיכום קצר של מה שהשתנה.',trip};
  const latin=String(t.name||'').replace(/[^A-Za-z0-9 _-]/g,' ').replace(/\s+/g,' ').trim().replace(/ /g,'-');
  downloadBlob(new Blob([JSON.stringify(obj,null,1)],{type:'application/json'}),`${latin||'trip'}-${new Date().toISOString().slice(0,10)}.json`);
  toast('קובץ JSON נוצר. אפשר לצרף אותו לשיחה עם Claude ולבקש שינויים. את הקובץ המעודכן מייבאים חזרה (נוצר טיול חדש לצד הקיים).');
@@ -904,7 +904,7 @@ async function handleShareHash(){
   if(!['travel-journal-trip-v1','travel-journal-trip-v2'].includes(obj.format)||!obj.trip)throw new Error('bad format');
   const t=obj.trip;$('sharedNotice').hidden=false;
   $('sharedNotice').innerHTML=`<strong>קיבלת טיול לשיתוף: ${esc(t.name||'טיול ללא שם')}</strong><p>אפשר לייבא עותק של הטיול למכשיר שלך. השינויים שתבצע לא ישפיעו על הטיול המקורי.</p><button id="acceptShared" class="primary">ייבא את הטיול ליומן שלי</button>`;
-  $('acceptShared').addEventListener('click',()=>{trips.unshift(normalizeImportedTrip(t));persist();render();$('sharedNotice').hidden=true;history.replaceState(null,'',location.pathname+location.search);toast('הטיול יובא בהצלחה')});
+  $('acceptShared').addEventListener('click',()=>{{const nt=normalizeImportedTrip(t);nt.fromFile=true;trips.unshift(nt)};persist();render();$('sharedNotice').hidden=true;history.replaceState(null,'',location.pathname+location.search);toast('הטיול יובא בהצלחה')});
  }catch(err){console.error(err);$('sharedNotice').hidden=false;$('sharedNotice').textContent=`קישור השיתוף לא נפתח (${String(err&&err.message||err).slice(0,60)}). ייתכן שהקישור נחתך בהעתקה. אפשר לפתוח את קובץ ה-HTML ששותף ולייבא אותו דרך „ייבוא טיול / שחזור גיבוי”.`}
 }
 
@@ -1102,7 +1102,7 @@ function toggleAiBuilder(force){
  const box=$('aiBuilder'),btn=$('aiBuildToggle');const open=force??box.hidden;
  box.hidden=!open;btn.setAttribute('aria-expanded',String(open));
  if(open){
-  refreshBriefInfo();
+  refreshBriefInfo();$('aiFromFileNote').hidden=!draftTripObj.fromFile;
   if(!$('aiDest').value.trim())$('aiDest').value=$('tripName').value.trim();
   const existing=draftDays.some(dayHasContent);$('aiModeRow').hidden=!existing;
   $('aiReorgRow').hidden=draftDays.filter(dayHasContent).length<2;
@@ -1787,6 +1787,11 @@ sleepAt הוא עיר או אזור הלינה, בפורמט "שם בעברית 
 }
 $('aiReorgGo').addEventListener('click',()=>reorganizeTrip());
 $('aiTransportGo').addEventListener('click',recommendAllTransport);
+// בטיול שיובא מקובץ (כנראה נבנה עם Claude): אישור לפני כל כלי Gemini, כדי שלא יידרס תכנון בלחיצה שגויה
+$('aiAppTools').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b||b.id==='aiUndoReorg'||!draftTripObj.fromFile)return;
+ if(!confirm('הטיול הזה יובא מקובץ (כנראה נבנה עם Claude). הפעולה משתמשת ב-Gemini ועלולה לשנות סדר, כתובות או נקודות גישה שנקבעו בקפידה. להמשיך?')){e.stopImmediatePropagation();e.preventDefault()}
+},true);
 function syncUndoReorg(){const b=$('aiUndoReorg');if(b)b.hidden=!reorgSnapshot}
 $('aiUndoReorg').addEventListener('click',()=>{
  if(!reorgSnapshot)return;if(!confirm('לבטל את הארגון האחרון ולהחזיר את הימים למצב שלפניו?'))return;
@@ -2109,7 +2114,7 @@ $('importFile').addEventListener('change',async e=>{
    if(confirm(`לשחזר ${res.trips.length} טיולים מהגיבוי?\nטיול קיים עם אותו מזהה יוחלף בגרסה שבגיבוי; שאר הטיולים לא יימחקו.`)){
     toast('משחזר…');const n=await restoreBackup(res.trips);toast(`שוחזרו ${res.trips.length} טיולים ו-${n} קבצים מצורפים`);
    }
-  }else{trips.unshift(normalizeImportedTrip(res.trip));persist();render();toast('הטיול יובא בהצלחה')}
+  }else{const nt=normalizeImportedTrip(res.trip);nt.fromFile=true;trips.unshift(nt);persist();render();toast('הטיול יובא בהצלחה')}
  }catch(err){toast(err.userMessage||`הקובץ אינו קובץ טיול תקין (${err.name||'שגיאה'}: ${String(err.message||'').slice(0,60)})`)}
  e.target.value='';
 });
