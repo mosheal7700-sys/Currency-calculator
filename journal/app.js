@@ -1571,8 +1571,8 @@ function refreshBriefInfo(){
 // טיול חדש/החלפה: כל הבקשה מגיעה מהטופס. הוספת ימים לטיול קיים: שדות ההוספה בדף
 function syncBuilderMode(){
  const existing=draftDays.some(dayHasContent);const append=existing&&$('aiMode').value!=='replace';
- ['lblDest','lblDays','lblPrefs'].forEach(id=>{$(id).hidden=!append});
- document.querySelector('.ai-points').hidden=!append;$('aiFormSummary').hidden=false;$('aiBriefReset').hidden=append;
+ ['lblDest','lblDays'].forEach(id=>{$(id).hidden=!append});$('lblPrefs').hidden=true;
+ document.querySelector('.ai-points').hidden=true;$('aiFormSummary').hidden=false;$('aiBriefReset').hidden=append;
  refreshBriefInfo();
 }
 function openBriefForm(mode){
@@ -1631,6 +1631,12 @@ function liveRequest(){
  const form=(b.lodgings||[]).map(x=>({name:x.name,nights:Math.round(Number(x.nights))||0}));
  const extra=(r?.lodgings||[]).filter(x=>!form.some(f=>f.name.trim().toLowerCase()===x.name.trim().toLowerCase()));
  return {...(r||{}),dest:b.dest||r?.dest||'',brief:briefGeminiText(b),startPoint:b.startPoint||r?.startPoint||'',endPoint:b.endPoint||r?.endPoint||'',lodgings:[...form,...extra]};
+}
+// לינות שנקבעו בטופס (שם + מספר לילות) לפי סדר הלילות: מערך באורך N-1 (הלילה שאחרי כל יום), '' כשלא נקבע
+function lodgingNights(N){
+ const out=Array(Math.max(0,N-1)).fill('');const r=liveRequest();let k=0;
+ (r?.lodgings||[]).forEach(l=>{const n=Math.round(Number(l.nights))||0;for(let i=0;i<n&&k<out.length;i++)out[k++]=String(l.name||'').trim()});
+ return out;
 }
 function requestText(req){return req?[req.prefs,req.brief,req.startPoint?`נקודת התחלה: ${req.startPoint}`:'',req.endPoint?`נקודת סיום: ${req.endPoint}`:'',(req.lodgings||[]).length?`מקומות לינה שנקבעו: ${lodgText(req.lodgings)}`:''].filter(Boolean).join('; '):''}
 // בחירת ימים מתוך רשימה עם תיבות סימון (חלון משלנו)
@@ -1753,8 +1759,10 @@ async function reorganizeTrip(opts={}){
  status.textContent='Gemini לומד את הטיול ומארגן מחדש…';
  try{
   const list=flat.map((x,i)=>`${i+1}. ${x.pl.name||x.pl.searchText||'ללא שם'}${x.pl.town?` (${x.pl.town})`:''} [כיום ביום ${x.from}]`).join('\n');
-  const dest=$('aiDest').value.trim()||$('tripName').value.trim()||'הטיול';
-  const prompt=`אתה מתכנן טיולים מנוסה. הטיול "${dest}"${requestText(liveRequest())?` (בקשת המטייל: ${requestText(liveRequest())})`:''} כולל ${N} ימים והרשימה הבאה של מקומות (המספור הוא מזהה):\n${list}\n
+  const dest=$('aiDest').value.trim()||liveRequest()?.dest||$('tripName').value.trim()||'הטיול'; // תיאור הבקשה מהטופס, כולל אילוצים שנכתבו בו בטקסט חופשי
+  const lp=lodgingNights(N);const lpText=lp.some(Boolean)?`\nלינות שנקבעו בטופס (חובה, אל תשנה): ${lp.map((x,i)=>x?`הלילה שאחרי יום ${i+1}: ${x}`:'').filter(Boolean).join('; ')}. סדר את המקומות כך שכל יום יהיה באזור הלינה שלו ושל הלילה שלפניו.`:'';
+  const prompt=`אתה מתכנן טיולים מנוסה. הטיול "${dest}"${requestText(liveRequest())?` (בקשת המטייל: ${requestText(liveRequest())})`:''} כולל ${N} ימים והרשימה הבאה של מקומות (המספור הוא מזהה):\n${list}${lpText}\n
+כבד את בקשת המטייל כפי שנכתבה, כולל אילוצים על מספר מקומות הלינה ועל אזורי הלינה (למשל "2 מקומות לינה בלבד"): ערכי sleepAt של הימים חייבים לעמוד באילוצים האלה.
 משימה: חלק מחדש את כל המקומות בין בדיוק ${N} ימים כך שהמסלול גיאוגרפי והגיוני: בלי חזרות הלוך וחזור בין אזורים רחוקים, כל יום באזור אחד, ובין ${min} ל-${max} מקומות ליום. לכל יום ציין sleepAt (עיר או אזור הלינה בלילה).
 אם אותו מקום מופיע יותר מפעם אחת (גם בשם שונה או בכתיב אחר) השאר רק אחד, והמספרים של הכפילויות שים ב-removed.${fill?`\nאם ביום יש פחות מ-${min} מקומות, הוסף ב-add יעדים חדשים ומוכרים באותו אזור שאינם ברשימה (name בעברית, nameEn באנגלית או בשפה המקומית, town, notes במשפט קצר).`:''}
 כל מספר מהרשימה חייב להופיע בדיוק פעם אחת: באחד הימים או ב-removed.
@@ -1782,7 +1790,7 @@ sleepAt הוא עיר או אזור הלינה, בפורמט "שם בעברית 
    const adds=[];
    if(fill){const have=new Set([...flat.map(x=>placeKey(x.pl.name)),...obj.days.slice(0,i).flatMap(dd=>(dd.add||[]).map(a=>placeKey(composeName(a||{name:''}))))]);
     (Array.isArray(d.add)?d.add:[]).slice(0,Math.max(0,max-list.length)).forEach(a=>{if(!a||!String(a.name||'').trim())return;const pl=normalizePlace({name:composeName(a),town:String(a.town||'').trim(),notes:String(a.notes||'').trim(),searchText:composeName(a),detailsVisible:true});const k=placeKey(pl.name);if(k&&!have.has(k)){have.add(k);adds.push(pl)}})}
-   return {list,adds,sleepAt:String(d.sleepAt||'').trim()};
+   return {list,adds,sleepAt:(i<N-1&&lp[i])||String(d.sleepAt||'').trim()};
   });
   const removedNames=obj.removed.map(n=>flat[n-1].pl.name||flat[n-1].pl.searchText);
   const short=n=>String(n||'').replace(/\s*\([^)]*[A-Za-z][^)]*\)\s*$/,'');
@@ -1988,7 +1996,7 @@ $('tripDetailsToggle').addEventListener('click',()=>{const fields=$('tripDetails
 $('tripStart').addEventListener('input',()=>{applyDates();if(openDayIdx===null&&!$('editor').hidden)renderDays()});
 window.addEventListener('pagehide',()=>{if(!$('editor').hidden)persistDraft(false)});
 $('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays};shareTrip(t)});
-$('exportJsonBtn').addEventListener('click',()=>{readInputs();exportTripJson({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays,aiRequest:draftTripObj.aiRequest})});
+$('exportJsonBtn').addEventListener('click',()=>{readInputs();exportTripJson({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays,aiRequest:draftTripObj.aiRequest,brief:draftTripObj.brief||null})});
 $('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays})});
 $('days').addEventListener('input',e=>{
  const el=e.target;
