@@ -141,7 +141,7 @@ function forceAccessModes(day,rec,mins){
   let j=k+1;while(j<pl.length&&!(pl[j].accessStop===pl[k].accessStop&&pl[j].accessRole==='end'))j++;
   if(j>=pl.length)continue;
   const mode=pl[k].accessStop==='pier'?'boat':pl[k].accessStop==='airport'?'flight':'lift';
-  for(let t=k;t<j;t++){const key=`${pl[t].id}__${pl[t+1].id}`;rec[key]=mode;if(mins)delete mins[key]}
+  for(let t=k;t<j;t++){const key=`${pl[t].id}__${pl[t+1].id}`;if((day.segmentUserModes||{})[key])continue;rec[key]=mode;if(mins)delete mins[key]}
  }
 }
 function mapsDirUrl(o,d,mode='driving'){return `https://www.google.com/maps/dir/?${new URLSearchParams({api:'1',origin:o,destination:d,travelmode:mode}).toString()}`}
@@ -345,6 +345,8 @@ function segmentHtml(day,a,b){
  const names={walking:'🚶 הליכה',transit:'🚌 תחבורה ציבורית',driving:'🚗 רכב',boat:'⛴️ שייט / מעבורת',flight:'✈️ טיסה',lift:'🚠 רכבל'};
  const shown=['walking','transit','driving'].filter(m=>enabled[m]!==false);
  if(rec==='boat'||rec==='flight'||rec==='lift')shown.unshift(rec); // אריח שייט מופיע רק כשה-AI המליץ עליו
+ const touch=new Set([a.id,b.id]);const kinds=new Set((day.places||[]).filter(p=>touch.has(p.id)&&p.accessStop).map(p=>p.accessStop==='pier'?'boat':p.accessStop==='airport'?'flight':'lift'));
+ const extra=['lift','boat','flight'].filter(m=>kinds.has(m)&&!shown.includes(m)); // בקטעים סמוכים לתחנת רכבל, מזח או נמל תעופה אפשר לבחור את האמצעי ידנית
  const fallbackOrder={transit:['driving','walking'],driving:['transit','walking'],walking:['transit','driving']};
  const recOff=!!rec&&rec!=='boat'&&rec!=='flight'&&rec!=='lift'&&enabled[rec]===false;
  const alt=recOff?(fallbackOrder[rec]||[]).find(m=>enabled[m]!==false):'';
@@ -357,7 +359,7 @@ function segmentHtml(day,a,b){
  const run0=rec==='boat'?boatRun(day,a,b):null;
  const boatNote=run0&&run0.total>1?`<div class="segment-note boat-note">${run0.total} המקטעים הרצופים האלה הם שייט אחד באותה סירה – אין צורך בנסיעה בין התחנות.</div>`:'';
  const pickKey=`${a.id}__${b.id}`;const userPick=!!(day.segmentUserModes||{})[pickKey];
- const pick=shown.length?`<div class="mode-pick"><span>בחר אמצעי:</span>${shown.map(m=>`<button type="button" class="mode-chip ${rec===m?'on':''}" data-pick-mode="${m}">${names[m].split(' ')[0]}</button>`).join('')}${userPick?'<small>הבחירה שלך</small>':''}</div>`:'';
+ const pick=shown.length?`<div class="mode-pick"><span>בחר אמצעי:</span>${[...extra,...shown].map(m=>`<button type="button" class="mode-chip ${rec===m?'on':''}" data-pick-mode="${m}">${names[m].split(' ')[0]}</button>`).join('')}${userPick?'<small>הבחירה שלך</small>':''}</div>`:'';
  const note=boatNote+(recOff?`<div class="segment-note">המלצת AI: ${names[rec]} (אמצעי זה אינו מסומן)${alt?` · החלופה המומלצת: ${names[alt]}`:''}</div>`:'');
  return `<div class="segment-title">מקטע: ${esc(a.short||a.label)} ← ${esc(b.short||b.label)}</div>${shown.length?`<div class="route-mode-buttons">${buttons}</div>`:'<div class="segment-note">סמן לפחות אמצעי תחבורה אחד כדי להציג מסלול</div>'}${pick}${note}${(a.coords||b.coords)&&shown.length?`<div class="segment-note coords-note"><a target="_blank" rel="noopener" href="${esc(mapsDirUrl(a.coords?`${a.coords.lat},${a.coords.lng}`:from,b.coords?`${b.coords.lat},${b.coords.lng}`:to))}">📍 גיבוי: מסלול לפי קואורדינטות משוערות</a> (אם החיפוש לפי שם לא מצא מסלול)</div>`:''}${shown.length?`<button type="button" class="eta-edit secondary" data-edit-eta>✎ ${segMinutes(day,`${a.id}__${b.id}`)?.manual?'עדכן את הזמן שהזנת':'הזן זמן נסיעה (למשל מגוגל מפות)'}</button>`:''}`;
 }
@@ -401,7 +403,9 @@ async function recommendModes(di){
   }
   if(modes.length!==segs.length||!modes.every(Boolean))throw new Error('Gemini לא החזיר המלצה תקינה לכל המקטעים. נסה שוב.');
   day.segmentRecommendations=day.segmentRecommendations||{};
-  day.segmentMinutes={};segs.forEach((s,i)=>{day.segmentRecommendations[`${s.a.id}__${s.b.id}`]=modes[i];if(mins)day.segmentMinutes[`${s.a.id}__${s.b.id}`]=mins[i]});
+  const oldMins=day.segmentMinutes||{};day.segmentMinutes={};segs.forEach((s,i)=>{const k=`${s.a.id}__${s.b.id}`;if((day.segmentUserModes||{})[k]){if(oldMins[k])day.segmentMinutes[k]=oldMins[k];return} // בחירה ידנית נשמרת
+   day.segmentRecommendations[k]=modes[i];if(mins)day.segmentMinutes[k]=mins[i]});
+  forceAccessModes(day,day.segmentRecommendations,day.segmentMinutes); // שייט, רכבל וטיסה בין תחנות גישה
   renderDays();scheduleAutoSave(0);toast('המלצות התחבורה עודכנו');
  }catch(err){toast(err.message||'לא ניתן לקבל המלצות כרגע')}
  finally{const b=document.querySelector(`[data-recommend-day="${di}"]`);if(b){b.disabled=false;b.textContent='🚦 המלץ על תחבורה לכל מקטע'}}
