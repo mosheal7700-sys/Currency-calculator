@@ -73,7 +73,7 @@ function render(){
 function openEditor(t=null){
  editingId=t?.id||null;
  draftDays=clone(t?.days||[]);let foundOpen=false;draftDays.forEach(d=>{if(!d.collapsed&&!foundOpen)foundOpen=true;else d.collapsed=true});
- $('aiBuilder').hidden=true;$('aiBuildToggle').setAttribute('aria-expanded','false');$('aiBuildStatus').textContent='';$('aiDest').value='';openDayIdx=null;attOpen.clear();draftTripObj={attachments:clone(t?.attachments||[]),aiRequest:t?.aiRequest||null,fromFile:!!t?.fromFile};reorgSnapshot=null;setTimeout(()=>{try{syncUndoReorg()}catch{}},0);document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
+ $('aiBuilder').hidden=true;$('aiBuildToggle').setAttribute('aria-expanded','false');$('aiBuildStatus').textContent='';$('aiDest').value='';openDayIdx=null;attOpen.clear();draftTripObj={attachments:clone(t?.attachments||[]),aiRequest:t?.aiRequest||null,fromFile:!!t?.fromFile,brief:t?.brief||null};reorgSnapshot=null;setTimeout(()=>{try{syncUndoReorg()}catch{}},0);document.body.classList.remove('editing-day');$('editorTitle').textContent=t?'עריכת טיול':'טיול חדש';
  $('tripName').value=t?.name||'';$('tripStart').value=t?.start||'';$('tripEnd').value=t?.end||'';$('tripNotes').value=t?.notes||'';lastAutoEnd=(validISO(t?.start)&&draftDays.length&&t?.end===addDaysISO(t.start,draftDays.length-1))?t.end:'';applyDates();
  $('tripDetailsFields').hidden=true;$('tripDetailsToggle').textContent='＋ פרטי הטיול';$('tripDetailsToggle').setAttribute('aria-expanded','false');renderDays();$('editor').hidden=false;document.body.classList.add('editing-trip');$('editor').scrollIntoView({behavior:'smooth',block:'start'});
  if(!t){addDay(true)}
@@ -686,7 +686,7 @@ function addPlace(di){
 }
 function buildDraftTrip(){
  readInputs();
- return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],aiRequest:draftTripObj.aiRequest||null,fromFile:!!draftTripObj.fromFile,days:draftDays.map(d=>({id:d.id||uid(),attachments:d.attachments||[],date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},segmentMinutes:d.segmentMinutes||{},segmentManualMinutes:d.segmentManualMinutes||{},segmentUserModes:d.segmentUserModes||{},sleepAt:d.sleepAt||'',transferNote:d.transferNote||'',places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
+ return {id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],aiRequest:draftTripObj.aiRequest||null,fromFile:!!draftTripObj.fromFile,brief:draftTripObj.brief||null,days:draftDays.map(d=>({id:d.id||uid(),attachments:d.attachments||[],date:d.date||'',anchor:d.anchor||'',endAnchor:d.endAnchor||'',collapsed:!!d.collapsed,routeCollapsed:!!d.routeCollapsed,transportModes:d.transportModes||{walking:true,driving:true,transit:true},publicTransit:d.publicTransit!==false,segmentModes:d.segmentModes||{},segmentRecommendations:d.segmentRecommendations||{},segmentMinutes:d.segmentMinutes||{},segmentManualMinutes:d.segmentManualMinutes||{},segmentUserModes:d.segmentUserModes||{},sleepAt:d.sleepAt||'',transferNote:d.transferNote||'',places:(d.places||[]).map(p=>{const q={...p};delete q.expanded;return q})}))};
 }
 function persistDraft(showStatus=false){
  if(!$('editor')||$('editor').hidden)return;
@@ -1102,9 +1102,9 @@ function toggleAiBuilder(force){
  const box=$('aiBuilder'),btn=$('aiBuildToggle');const open=force??box.hidden;
  box.hidden=!open;btn.setAttribute('aria-expanded',String(open));
  if(open){
-  refreshBriefInfo();$('aiFromFileNote').hidden=!draftTripObj.fromFile;
+  $('aiFromFileNote').hidden=!draftTripObj.fromFile;
   if(!$('aiDest').value.trim())$('aiDest').value=$('tripName').value.trim();
-  const existing=draftDays.some(dayHasContent);$('aiModeRow').hidden=!existing;
+  const existing=draftDays.some(dayHasContent);$('aiModeRow').hidden=!existing;syncBuilderMode();
   $('aiReorgRow').hidden=draftDays.filter(dayHasContent).length<2;
  }
 }
@@ -1322,21 +1322,24 @@ async function planAiTrip({dest,prefs,from,to,priorSummary,lastSleep}){
 }
 async function buildTripWithAI(){
  const go=$('aiBuildGo'),status=$('aiBuildStatus');
- const savedReq=draftDays.some(dayHasContent)&&$('aiMode').value!=='replace'?draftTripObj.aiRequest:null; // הבקשה המקורית נשמרת ומשמשת אוטומטית בהוספה
- const typedDest=$('aiDest').value.trim();
+ const savedReq=draftDays.some(dayHasContent)&&$('aiMode').value!=='replace'?liveRequest():null; // הבקשה המקורית נשמרת ומשמשת אוטומטית בהוספה
+ const fromForm=!draftDays.some(dayHasContent)||$('aiMode').value==='replace';const bv=fromForm?tripBrief():null;
+ if(fromForm&&!(bv.dest||'').trim()){toast('מלא קודם את בקשת הטיול (יעד ומספר ימים)');openBriefForm('trip');return}
+ if(fromForm)$('aiDest').value=bv.dest.trim(); // שאר הפונקציות קוראות את היעד משדה זה
+ const typedDest=fromForm?bv.dest.trim():$('aiDest').value.trim();
  const dest=savedReq?.dest||typedDest;
- const total=Math.round(Number($('aiDays').value));
+ const total=Math.round(Number(fromForm?bv.days:$('aiDays').value));
  let min=Math.round(Number($('aiMin').value)),max=Math.round(Number($('aiMax').value));
- if(!dest){toast('כתוב יעד או תיאור לטיול');$('aiDest').focus();return}
- if(!(total>=1&&total<=30)){toast('מספר הימים חייב להיות בין 1 ל-30');return}
+ if(!dest){toast('כתוב יעד או תיאור לטיול');if(!fromForm)$('aiDest').focus();return}
+ if(!(total>=1&&total<=30)){toast(fromForm?'הגדר בטופס מספר ימים בין 1 ל-30':'מספר הימים חייב להיות בין 1 ל-30');if(fromForm)openBriefForm('trip');return}
  if(!(min>=1&&max>=1)){toast('הגדר מספר יעדים ליום');return}
  if(min>max)[min,max]=[max,min];
  readInputs();
- const typedPrefs=$('aiPrefs').value.trim(),sameEnd=$('aiReturn').checked;
+ const typedPrefs=fromForm?'':$('aiPrefs').value.trim(),sameEnd=$('aiReturn').checked;
  const extraReq=savedReq&&typedDest&&typedDest!==savedReq.dest?`בקשת ההוספה הנוכחית: ${typedDest}`:'';
- const startPt=$('aiStartPoint').value.trim(),endPt=$('aiEndPoint').value.trim(),lodg=readLodgings();
+ const startPt=fromForm?(bv.startPoint||'').trim():$('aiStartPoint').value.trim(),endPt=fromForm?(bv.endPoint||'').trim():$('aiEndPoint').value.trim(),lodg=fromForm?(bv.lodgings||[]).map(x=>({name:x.name,nights:Math.round(Number(x.nights))||0})):readLodgings();
  const pointsText=[(!savedReq&&startPt)?`נקודת ההתחלה של היום הראשון (startFrom): ${startPt}.`:'',endPt?`נקודת הסיום של היום האחרון (endAt): ${endPt}.`:'',lodg.length?`מקומות לינה שהמטייל קבע: ${lodgText(lodg)}. השתמש בשמם המדויק בשדות startFrom ו-sleepAt של הלילות שבהם ישנים שם, בפורמט "שם (English name, City, Country)" ולא רק בשם העיר, שלב את האזורים שלהם בתוכנית בסדר גיאוגרפי הגיוני ואל תשמיט אף אחד מהם. מספר הלילות לפי מה שצוין; אם לא צוין, החלט בעצמך.`:''].filter(Boolean).join(' ');
- const briefText=savedReq?(savedReq.brief||''):briefGeminiText(briefSaved());
+ const briefText=savedReq?(savedReq.brief||''):briefGeminiText(tripBrief());
  const prefs=[savedReq?.prefs,extraReq,typedPrefs,pointsText,briefText].filter(Boolean).join('; ');
  const sleepOf=d=>{const e=(d.endAnchor||'').trim();return (e&&!AIRPORT_RE.test(e))?e:((d.sleepAt||'').trim()||(d.anchor||'').trim()||e)};
  const existing=draftDays.some(dayHasContent);const replace=existing&&$('aiMode').value==='replace';
@@ -1548,6 +1551,8 @@ ${L.join('\n')}
 צור את הקובץ בפועל (למשל בכלי יצירת קבצים) ושלח אותו אליי, ובצ'אט כתוב סיכום קצר: מסלול האזורים, נקודות הקושי המרכזיות, ומה לא אומת. אם אין לך אפשרות ליצור קבצים, כתוב את ה-JSON בבלוק קוד אחד בלי טקסט נוסף, ואם הוא ארוך מדי חלק אותו לפי ימים והמשך כשאבקש.`;
 }
 // פרמטרים מהטופס המפורט, בנוסח קצר לבנייה האוטומטית (Gemini לא מחפש ברשת, ולכן בלי הוראות אימות)
+// הטופס נשמר בתוך הטיול (draftTripObj.brief); הטופס שבסרגל הכלים הכללי נשמר במכשיר
+function tripBrief(){return draftTripObj?.brief||{}}
 function briefSaved(){try{return JSON.parse(localStorage.getItem(BRIEF_KEY)||'{}')||{}}catch{return {}}}
 function briefGeminiText(v){
  v=v||{};const P=[];const add=(k,x)=>{if(x&&String(x).trim())P.push(`${k}: ${String(x).trim()}`)};
@@ -1557,10 +1562,24 @@ function briefGeminiText(v){
  add('רישיון אופנוע',v.moto);add('ליווי מדריך או נהג',v.guide);add('כושר והליכה',v.fitness);add('עונה',v.season);add('תקציב',v.budget);add('זמן פנוי ביום',v.free);add('הערות',v.notes);
  return P.length?`פרמטרים מפורטים של המטייל (חובה לכבד אותם): ${P.join('; ')}. אל תכלול מסעדות אלא אם ביקש. בהערת מקום שהגישה אליו קשה (דרך לא סלולה, אופנוע, הליכה, מדריך נדרש) ציין זאת.`:'';
 }
-function refreshBriefInfo(){const el=$('aiBriefInfo');if(!el)return;const t=briefGeminiText(briefSaved());el.textContent=t?'✓ פרמטרים מפורטים שמורים וישולבו בבנייה':'לא הוגדרו פרמטרים מפורטים';}
-function openBriefForm(){
+function refreshBriefInfo(){
+ const el=$('aiBriefInfo');if(!el)return;const v=tripBrief();
+ const parts=[];if(v.dest)parts.push(v.dest);if(v.days)parts.push(`${v.days} ימים`);if(v.startPoint)parts.push('התחלה: '+v.startPoint);if((v.lodgings||[]).length)parts.push(`לינה: ${v.lodgings.map(x=>x.name).join(", ")}`);if(v.endPoint)parts.push('סיום: '+v.endPoint);
+ const ex=draftDays.some(dayHasContent)&&$('aiMode').value!=='replace';
+ el.textContent=v.dest?`📋 בקשת הטיול (מהטופס): ${parts.join(' · ')}${ex?' · שינוי בטופס ישפיע על ארגון מחדש והוספת ימים':''}`:(ex?'📋 לטיול הזה אין טופס שמור. מילוי הטופס ישפיע על ארגון מחדש והוספת ימים.':'📋 הטופס ריק. מלא את בקשת הטיול (יעד, ימים, לינה, העדפות) לפני הבנייה.');
+}
+// טיול חדש/החלפה: כל הבקשה מגיעה מהטופס. הוספת ימים לטיול קיים: שדות ההוספה בדף
+function syncBuilderMode(){
+ const existing=draftDays.some(dayHasContent);const append=existing&&$('aiMode').value!=='replace';
+ ['lblDest','lblDays','lblPrefs'].forEach(id=>{$(id).hidden=!append});
+ document.querySelector('.ai-points').hidden=!append;$('aiFormSummary').hidden=false;$('aiBriefReset').hidden=append;
+ refreshBriefInfo();
+}
+function openBriefForm(mode){
+ const inTrip=mode==='trip';
+ const persistBrief=v=>{if(inTrip){draftTripObj.brief=v;scheduleAutoSave(0)}else{try{localStorage.setItem(BRIEF_KEY,JSON.stringify(v))}catch{}}};
  if(document.querySelector('.brief-box'))return;
- let saved={};try{saved=JSON.parse(localStorage.getItem(BRIEF_KEY)||'{}')}catch{}
+ let saved=inTrip?{...tripBrief()}:briefSaved();
  const ov=document.createElement('div');ov.className='cs-overlay';
  const body=BRIEF_FIELDS.map(f=>{
   if(f.h)return `<h4 class="br-h">${esc(f.h)}</h4>`;
@@ -1579,19 +1598,21 @@ function openBriefForm(){
  ov.addEventListener('click',async e=>{
   if(e.target.closest('[data-br-add]'))addRow();
   const x=e.target.closest('.br-x');if(x){if(rowsHost.children.length>1)x.closest('.br-row').remove();else x.closest('.br-row').querySelectorAll('input').forEach(i=>i.value='')}
-  if(e.target.closest('[data-br-close]')){const v=briefValues();try{localStorage.setItem(BRIEF_KEY,JSON.stringify(v))}catch{}ov.remove();refreshBriefInfo()}
+  if(e.target.closest('[data-br-close]')){persistBrief(briefValues());ov.remove();refreshBriefInfo()}
   if(e.target.closest('[data-br-copy]')){
    const v=briefValues();
    if(!v.dest){toast('כתוב לפחות יעד או תיאור לטיול');ov.querySelector('[data-f="dest"]').focus();return}
-   try{localStorage.setItem(BRIEF_KEY,JSON.stringify(v))}catch{}
+   persistBrief(v);
    const text=briefPrompt(v);const out=ov.querySelector('.br-out');out.hidden=false;out.value=text;
    try{await navigator.clipboard.writeText(text);toast('הבקשה הועתקה. הדבק אותה בשיחה חדשה עם Claude')}
    catch{out.focus();out.select();toast('סמן והעתק את הטקסט שמופיע למטה')}
   }
  });
 }
-$('briefBtn').addEventListener('click',openBriefForm);
-$('aiBriefEdit').addEventListener('click',openBriefForm);
+$('briefBtn').addEventListener('click',()=>openBriefForm());
+$('aiBriefEdit').addEventListener('click',()=>openBriefForm('trip'));
+$('aiBriefReset').addEventListener('click',()=>{if(!confirm('לנקות את כל הטופס ולהתחיל בקשה חדשה?'))return;draftTripObj.brief=null;scheduleAutoSave(0);refreshBriefInfo();toast('הטופס נוקה')});
+$('aiMode').addEventListener('change',syncBuilderMode);
 // ===== נקודות התחלה, לינה וסיום בבנייה האוטומטית =====
 function addLodgingRow(name='',nights=''){
  const row=document.createElement('div');row.className='ai-lodging-row';
@@ -1604,6 +1625,13 @@ addLodgingRow();
 $('aiAddLodging').addEventListener('click',()=>addLodgingRow());
 $('aiLodgings').addEventListener('click',e=>{const d=e.target.closest('.lg-del');if(!d)return;const rows=document.querySelectorAll('#aiLodgings .ai-lodging-row');if(rows.length>1)d.closest('.ai-lodging-row').remove();else{d.closest('.ai-lodging-row').querySelectorAll('input').forEach(i=>i.value='')}});
 const lodgText=l=>l.map((x,i)=>`${i+1}) ${x.name}${x.nights?` – ${x.nights} לילות`:''}`).join('; ');
+// הבקשה העדכנית: הטופס שבטיול (אם עודכן) גובר על התמונה שנשמרה בזמן הבנייה
+function liveRequest(){
+ const r=draftTripObj.aiRequest,b=tripBrief();if(!Object.keys(b).length)return r;
+ const form=(b.lodgings||[]).map(x=>({name:x.name,nights:Math.round(Number(x.nights))||0}));
+ const extra=(r?.lodgings||[]).filter(x=>!form.some(f=>f.name.trim().toLowerCase()===x.name.trim().toLowerCase()));
+ return {...(r||{}),dest:b.dest||r?.dest||'',brief:briefGeminiText(b),startPoint:b.startPoint||r?.startPoint||'',endPoint:b.endPoint||r?.endPoint||'',lodgings:[...form,...extra]};
+}
 function requestText(req){return req?[req.prefs,req.brief,req.startPoint?`נקודת התחלה: ${req.startPoint}`:'',req.endPoint?`נקודת סיום: ${req.endPoint}`:'',(req.lodgings||[]).length?`מקומות לינה שנקבעו: ${lodgText(req.lodgings)}`:''].filter(Boolean).join('; '):''}
 // בחירת ימים מתוך רשימה עם תיבות סימון (חלון משלנו)
 function pickDaysDialog(title,rows,okText){
@@ -1669,7 +1697,7 @@ $('aiAccessGo').addEventListener('click',async()=>{
  if(!cand){toast('אין יעדים כלליים בלי נקודת גישה');return}
  const go=$('aiAccessGo');go.disabled=true;$('aiBuildGo').disabled=true;aiBar(true);
  try{
-  const dest=$('aiDest').value.trim()||draftTripObj.aiRequest?.dest||$('tripName').value.trim()||'הטיול';
+  const dest=$('aiDest').value.trim()||liveRequest()?.dest||$('tripName').value.trim()||'הטיול';
   const r=await findAccessPoints(days,dest,status);
   status.textContent=r.error?`החיפוש הופסק (${r.error}). נמצאו ${r.found} נקודות גישה.`:`נמצאו נקודות גישה ל-${r.found} מתוך ${cand} יעדים כלליים${r.skipped?` · ב-${r.skipped} ימים Gemini לא החזיר תשובה תקינה`:''}. בדוק אותן במפות לפני הנסיעה.`;
   toast(status.textContent);renderDays();scheduleAutoSave(0);
@@ -1726,7 +1754,7 @@ async function reorganizeTrip(opts={}){
  try{
   const list=flat.map((x,i)=>`${i+1}. ${x.pl.name||x.pl.searchText||'ללא שם'}${x.pl.town?` (${x.pl.town})`:''} [כיום ביום ${x.from}]`).join('\n');
   const dest=$('aiDest').value.trim()||$('tripName').value.trim()||'הטיול';
-  const prompt=`אתה מתכנן טיולים מנוסה. הטיול "${dest}"${(draftTripObj.aiRequest?.prefs||draftTripObj.aiRequest?.lodgings?.length)?` (בקשת המטייל: ${requestText(draftTripObj.aiRequest)})`:''} כולל ${N} ימים והרשימה הבאה של מקומות (המספור הוא מזהה):\n${list}\n
+  const prompt=`אתה מתכנן טיולים מנוסה. הטיול "${dest}"${requestText(liveRequest())?` (בקשת המטייל: ${requestText(liveRequest())})`:''} כולל ${N} ימים והרשימה הבאה של מקומות (המספור הוא מזהה):\n${list}\n
 משימה: חלק מחדש את כל המקומות בין בדיוק ${N} ימים כך שהמסלול גיאוגרפי והגיוני: בלי חזרות הלוך וחזור בין אזורים רחוקים, כל יום באזור אחד, ובין ${min} ל-${max} מקומות ליום. לכל יום ציין sleepAt (עיר או אזור הלינה בלילה).
 אם אותו מקום מופיע יותר מפעם אחת (גם בשם שונה או בכתיב אחר) השאר רק אחד, והמספרים של הכפילויות שים ב-removed.${fill?`\nאם ביום יש פחות מ-${min} מקומות, הוסף ב-add יעדים חדשים ומוכרים באותו אזור שאינם ברשימה (name בעברית, nameEn באנגלית או בשפה המקומית, town, notes במשפט קצר).`:''}
 כל מספר מהרשימה חייב להופיע בדיוק פעם אחת: באחד הימים או ב-removed.

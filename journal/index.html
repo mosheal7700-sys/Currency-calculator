@@ -8,7 +8,7 @@
 <title>יומן טיולים</title><link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.44</p></div></header>
+<header class="top"><a class="back" href="../">← דף הבית</a><div><h1>📍 יומן טיולים</h1><p>הטיולים והמקומות ששמרת · גרסה 11.47</p></div></header>
 <main class="wrap">
 <section class="toolbar"><button id="newTripBtn" class="primary">＋ טיול חדש</button><button id="briefBtn" class="secondary">📝 בקשה מפורטת לתכנון בשיחה</button><button id="importBtn" class="secondary">ייבוא טיול / שחזור גיבוי</button><button id="backupBtn" class="secondary">גיבוי כל הטיולים</button><input id="attFile" type="file" accept="image/*,application/pdf" multiple hidden><input id="importFile" type="file" accept="application/json,.json,text/html,.html,.htm" hidden></section>
 <div id="sharedNotice" class="notice" hidden></div>
@@ -25,14 +25,14 @@
 <div id="aiProgressBar" class="ai-progress-bar" role="status" aria-live="polite" hidden></div>
 <div id="aiBuilder" class="ai-builder" hidden>
 <p class="ai-builder-intro">Gemini יציע ימים ויעדים לפי התיאור שלך. ההצעה היא נקודת פתיחה בלבד, ולכן כדאי לבדוק את המקומות ולזהות אותם עם „זהה מקום עם Gemini”.</p>
-<label>יעד / תיאור הטיול<input id="aiDest" maxlength="150" placeholder="לדוגמה: סיציליה והאיזור"></label>
+<label id="lblDest">יעד / תיאור הטיול<input id="aiDest" maxlength="150" placeholder="לדוגמה: סיציליה והאיזור"></label>
 <div class="ai-build-grid">
-<label>מספר ימים<input id="aiDays" type="number" min="1" max="30" value="5" inputmode="numeric"></label>
+<label id="lblDays">מספר ימים<input id="aiDays" type="number" min="1" max="30" value="5" inputmode="numeric"></label>
 <label>יעדים ביום (מינימום)<input id="aiMin" type="number" min="1" max="10" value="4" inputmode="numeric"></label>
 <label>יעדים ביום (מקסימום)<input id="aiMax" type="number" min="1" max="10" value="6" inputmode="numeric"></label>
 </div>
-<label>העדפות (אופציונלי)<textarea id="aiPrefs" rows="2" placeholder="לדוגמה: אוכל מקומי, טבע ונופים, קצב רגוע, טיול עם ילדים, לינה בפלרמו"></textarea></label>
-<div class="ai-brief-line"><span id="aiBriefInfo"></span> <button id="aiBriefEdit" type="button" class="secondary small">✎ פרמטרים מפורטים (קצב, אוכל, תחבורה, כושר…)</button></div>
+<label id="lblPrefs">העדפות (אופציונלי)<textarea id="aiPrefs" rows="2" placeholder="לדוגמה: אוכל מקומי, טבע ונופים, קצב רגוע, טיול עם ילדים, לינה בפלרמו"></textarea></label>
+<div class="ai-brief-line" id="aiFormSummary"><span id="aiBriefInfo"></span> <button id="aiBriefEdit" type="button" class="secondary small">✎ ערוך את בקשת הטיול</button> <button id="aiBriefReset" type="button" class="secondary small">🗑 טופס חדש</button></div>
 <div class="ai-points"><div class="ai-points-title">נקודות התחלה, לינה וסיום (אופציונלי – מה שתמלא ישולב בטיול)</div>
 <label>נקודת התחלה<input id="aiStartPoint" maxlength="200" placeholder="כתובת, מלון או שדה תעופה, למשל: Noi Bai International Airport, Hanoi"></label>
 <div class="ai-points-sub">מקומות לינה (מלון או כתובת, ומספר לילות אם ידוע):</div>
