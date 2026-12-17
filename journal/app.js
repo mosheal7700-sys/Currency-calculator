@@ -1102,6 +1102,7 @@ function toggleAiBuilder(force){
  const box=$('aiBuilder'),btn=$('aiBuildToggle');const open=force??box.hidden;
  box.hidden=!open;btn.setAttribute('aria-expanded',String(open));
  if(open){
+  refreshBriefInfo();
   if(!$('aiDest').value.trim())$('aiDest').value=$('tripName').value.trim();
   const existing=draftDays.some(dayHasContent);$('aiModeRow').hidden=!existing;
   $('aiReorgRow').hidden=draftDays.filter(dayHasContent).length<2;
@@ -1335,7 +1336,8 @@ async function buildTripWithAI(){
  const extraReq=savedReq&&typedDest&&typedDest!==savedReq.dest?`בקשת ההוספה הנוכחית: ${typedDest}`:'';
  const startPt=$('aiStartPoint').value.trim(),endPt=$('aiEndPoint').value.trim(),lodg=readLodgings();
  const pointsText=[(!savedReq&&startPt)?`נקודת ההתחלה של היום הראשון (startFrom): ${startPt}.`:'',endPt?`נקודת הסיום של היום האחרון (endAt): ${endPt}.`:'',lodg.length?`מקומות לינה שהמטייל קבע: ${lodgText(lodg)}. השתמש בשמם המדויק בשדות startFrom ו-sleepAt של הלילות שבהם ישנים שם, בפורמט "שם (English name, City, Country)" ולא רק בשם העיר, שלב את האזורים שלהם בתוכנית בסדר גיאוגרפי הגיוני ואל תשמיט אף אחד מהם. מספר הלילות לפי מה שצוין; אם לא צוין, החלט בעצמך.`:''].filter(Boolean).join(' ');
- const prefs=[savedReq?.prefs,extraReq,typedPrefs,pointsText].filter(Boolean).join('; ');
+ const briefText=savedReq?(savedReq.brief||''):briefGeminiText(briefSaved());
+ const prefs=[savedReq?.prefs,extraReq,typedPrefs,pointsText,briefText].filter(Boolean).join('; ');
  const sleepOf=d=>{const e=(d.endAnchor||'').trim();return (e&&!AIRPORT_RE.test(e))?e:((d.sleepAt||'').trim()||(d.anchor||'').trim()||e)};
  const existing=draftDays.some(dayHasContent);const replace=existing&&$('aiMode').value==='replace';
  if(replace&&!confirm('להחליף את כל הימים הקיימים בטיול? המקומות, העוגנים והקבצים המצורפים של הימים הקיימים יימחקו.'))return;
@@ -1387,7 +1389,7 @@ async function buildTripWithAI(){
   for(const k of ['segmentRecommendations','segmentMinutes','segmentManualMinutes','segmentUserModes'])for(const key of Object.keys(lp[k]||{}))if(key.endsWith('__endAnchor'))delete lp[k][key];
  }
  newDays.forEach(d=>draftDays.push(d));
- if(!prior.length||!draftTripObj.aiRequest)draftTripObj.aiRequest={dest:typedDest||dest,prefs:typedPrefs,startPoint:startPt,endPoint:endPt,lodgings:lodg};
+ if(!prior.length||!draftTripObj.aiRequest)draftTripObj.aiRequest={dest:typedDest||dest,prefs:typedPrefs,brief:briefText,startPoint:startPt,endPoint:endPt,lodgings:lodg};
  else{const rq=draftTripObj.aiRequest;if(endPt)rq.endPoint=endPt;if(lodg.length)rq.lodgings=[...(rq.lodgings||[]),...lodg]}
  if(!prior.length&&startPt&&newDays.length)newDays[0].anchor=startPt; // נקודת התחלה שהוגדרה נכנסת בדיוק כפי שנכתבה
  if(endPt&&newDays.length)newDays[newDays.length-1].endAnchor=endPt;
@@ -1545,6 +1547,17 @@ ${L.join('\n')}
 ## מסירה
 צור את הקובץ בפועל (למשל בכלי יצירת קבצים) ושלח אותו אליי, ובצ'אט כתוב סיכום קצר: מסלול האזורים, נקודות הקושי המרכזיות, ומה לא אומת. אם אין לך אפשרות ליצור קבצים, כתוב את ה-JSON בבלוק קוד אחד בלי טקסט נוסף, ואם הוא ארוך מדי חלק אותו לפי ימים והמשך כשאבקש.`;
 }
+// פרמטרים מהטופס המפורט, בנוסח קצר לבנייה האוטומטית (Gemini לא מחפש ברשת, ולכן בלי הוראות אימות)
+function briefSaved(){try{return JSON.parse(localStorage.getItem(BRIEF_KEY)||'{}')||{}}catch{return {}}}
+function briefGeminiText(v){
+ v=v||{};const P=[];const add=(k,x)=>{if(x&&String(x).trim())P.push(`${k}: ${String(x).trim()}`)};
+ add('מטיילים',v.travelers);add('הזמנות קיימות',v.booked);add('קצב',v.pace);if(v.maxDrive)P.push(`מקסימום ${v.maxDrive} שעות נסיעה ליום, אל תחרוג`);
+ add('אוהבים',v.likes);add('להימנע מ',v.avoid);add('אוכל והגבלות',v.food);
+ if((v.modes||[]).length)P.push(`אמצעי תחבורה מותרים: ${v.modes.join(', ')}`);
+ add('רישיון אופנוע',v.moto);add('ליווי מדריך או נהג',v.guide);add('כושר והליכה',v.fitness);add('עונה',v.season);add('תקציב',v.budget);add('זמן פנוי ביום',v.free);add('הערות',v.notes);
+ return P.length?`פרמטרים מפורטים של המטייל (חובה לכבד אותם): ${P.join('; ')}. אל תכלול מסעדות אלא אם ביקש. בהערת מקום שהגישה אליו קשה (דרך לא סלולה, אופנוע, הליכה, מדריך נדרש) ציין זאת.`:'';
+}
+function refreshBriefInfo(){const el=$('aiBriefInfo');if(!el)return;const t=briefGeminiText(briefSaved());el.textContent=t?'✓ פרמטרים מפורטים שמורים וישולבו בבנייה':'לא הוגדרו פרמטרים מפורטים';}
 function openBriefForm(){
  if(document.querySelector('.brief-box'))return;
  let saved={};try{saved=JSON.parse(localStorage.getItem(BRIEF_KEY)||'{}')}catch{}
@@ -1566,7 +1579,7 @@ function openBriefForm(){
  ov.addEventListener('click',async e=>{
   if(e.target.closest('[data-br-add]'))addRow();
   const x=e.target.closest('.br-x');if(x){if(rowsHost.children.length>1)x.closest('.br-row').remove();else x.closest('.br-row').querySelectorAll('input').forEach(i=>i.value='')}
-  if(e.target.closest('[data-br-close]'))ov.remove();
+  if(e.target.closest('[data-br-close]')){const v=briefValues();try{localStorage.setItem(BRIEF_KEY,JSON.stringify(v))}catch{}ov.remove();refreshBriefInfo()}
   if(e.target.closest('[data-br-copy]')){
    const v=briefValues();
    if(!v.dest){toast('כתוב לפחות יעד או תיאור לטיול');ov.querySelector('[data-f="dest"]').focus();return}
@@ -1578,6 +1591,7 @@ function openBriefForm(){
  });
 }
 $('briefBtn').addEventListener('click',openBriefForm);
+$('aiBriefEdit').addEventListener('click',openBriefForm);
 // ===== נקודות התחלה, לינה וסיום בבנייה האוטומטית =====
 function addLodgingRow(name='',nights=''){
  const row=document.createElement('div');row.className='ai-lodging-row';
@@ -1590,7 +1604,7 @@ addLodgingRow();
 $('aiAddLodging').addEventListener('click',()=>addLodgingRow());
 $('aiLodgings').addEventListener('click',e=>{const d=e.target.closest('.lg-del');if(!d)return;const rows=document.querySelectorAll('#aiLodgings .ai-lodging-row');if(rows.length>1)d.closest('.ai-lodging-row').remove();else{d.closest('.ai-lodging-row').querySelectorAll('input').forEach(i=>i.value='')}});
 const lodgText=l=>l.map((x,i)=>`${i+1}) ${x.name}${x.nights?` – ${x.nights} לילות`:''}`).join('; ');
-function requestText(req){return req?[req.prefs,req.startPoint?`נקודת התחלה: ${req.startPoint}`:'',req.endPoint?`נקודת סיום: ${req.endPoint}`:'',(req.lodgings||[]).length?`מקומות לינה שנקבעו: ${lodgText(req.lodgings)}`:''].filter(Boolean).join('; '):''}
+function requestText(req){return req?[req.prefs,req.brief,req.startPoint?`נקודת התחלה: ${req.startPoint}`:'',req.endPoint?`נקודת סיום: ${req.endPoint}`:'',(req.lodgings||[]).length?`מקומות לינה שנקבעו: ${lodgText(req.lodgings)}`:''].filter(Boolean).join('; '):''}
 // בחירת ימים מתוך רשימה עם תיבות סימון (חלון משלנו)
 function pickDaysDialog(title,rows,okText){
  return new Promise(res=>{

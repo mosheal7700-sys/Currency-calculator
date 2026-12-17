@@ -292,3 +292,7 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .br-f input,.br-f select,.br-f textarea{width:100%;box-sizing:border-box}
 .br-checks{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px}
 .br-row .br-n{flex:1}.br-row .br-l{width:72px}.br-out{width:100%;box-sizing:border-box;margin-top:6px;font-size:.8rem}
+
+/* 11.43 */
+.ai-brief-line{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0;font-size:.9rem}
+.ai-brief-line #aiBriefInfo{color:var(--muted,#667)}
