@@ -99,7 +99,11 @@ function parseAccess(h){const m=String(h||'').match(/^\s*(pier|cablecar|parking|
 const GENERIC_RE=/\b(river|lake|bay|valley|pass|plateau|mountain|mountains|mount|village|old quarter|delta|archipelago|canyon|gorge|forest|national park|waterfall)\b|(^|\s)(נהר|אגם|מפרץ|עמק|מעבר|הר|הרי|כפר|רובע|שמורת|קניון)(\s|$)/i;
 function isGenericPlace(p){
  if(!p||p.verified||p.accessStop||p.accessName||(p.coords&&p.coords.src==='paste'))return false;
- return GENERIC_RE.test(`${p.name||''} ${p.searchText||''}`);
+ const txt=`${p.name||''} ${p.searchText||''}`;
+ if(/kaufhaus|\bmall\b|shopping|outlet|plaza|galleria|\bcent(er|re)\b|מרכז קניות|קניות|חנות|שוק/i.test(txt))return false; // "קניון" יכול להיות גם מרכז קניות
+ const en=String(p.name||'').match(/\(([^)]*[A-Za-z][^)]*)\)\s*$/);
+ if(en&&!/(^|\s)(נהר|אגם|מפרץ|עמק|מעבר|הר|הרי|כפר|רובע|שמורת)(\s|$)/.test(String(p.name||''))&&!GENERIC_RE.test(`${en[1]} ${p.searchText||''}`)&&!/[A-Za-z]/.test(String(p.searchText||'').replace(en[1],'')))return false; // יש שם באנגלית שאינו מציין תכונת טבע
+ return GENERIC_RE.test(txt);
 }
 // מקום שרחוק מאוד משאר מקומות היום (לפי קואורדינטות משוערות) = כנראה טעות זיהוי
 function dayOutlierIds(day){
