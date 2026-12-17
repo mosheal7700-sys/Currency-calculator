@@ -396,12 +396,12 @@ function renderDayItinerary(d,di){
  }
  return html+anchorCard('end',di,d.endAnchor);
 }
-async function recommendModes(di){
- readInputs();const day=draftDays[di];if(!day)return;
+async function recommendModes(di,quiet){
+ readInputs();const day=draftDays[di];if(!day)return false;
  const items=dayItems(day);const segs=[];
  for(let i=0;i<items.length-1;i++)if(items[i].label&&items[i+1].label)segs.push({a:items[i],b:items[i+1]});
- if(!segs.length){toast('הוסף נקודות ליום (ונקודות עוגן) כדי לקבל המלצות תחבורה');return}
- const btn=document.querySelector(`[data-recommend-day="${di}"]`);if(btn){btn.disabled=true;btn.textContent='Gemini בודק…'}
+ if(!segs.length){if(!quiet)toast('הוסף נקודות ליום (ונקודות עוגן) כדי לקבל המלצות תחבורה');return false}
+ const btn=quiet?null:document.querySelector(`[data-recommend-day="${di}"]`);if(btn){btn.disabled=true;btn.textContent='Gemini בודק…'}
  try{
   const list=segs.map((s,i)=>`${i+1}. מ-"${s.a.label}" אל "${s.b.label}"`).join('\n');
   const prompt=`המלץ על אמצעי תחבורה מועדף אחד לכל מקטע ברשימה. יש בדיוק ${segs.length} מקטעים. החזר JSON בלבד במבנה: {"modes":["walking","transit","driving"],"km":[12,3,140],"road":["city","city","intercity"],"minutes":[30,15,120]}. בנוסף החזר, בכל אחד מהמערכים באותו אורך ובאותו סדר: km (מרחק הדרך המשוער בק"מ), road (סוג הדרך: "city" בתוך עיר, "intercity" בין ערים בכביש רגיל או מהיר, "mountain" כביש הרים או כפרי איטי) ו-minutes (זמן משוער בדקות; לשייט ולטיסה זה הנתון החשוב). חובה להחזיר בדיוק ${segs.length} מחרוזות, ורק ערכים walking, transit, driving או boat, לפי סדר המקטעים. ערך "boat" (שייט או מעבורת) רק כשהמים הם הדרך עצמה, למשל מעבר לאי, שייט במפרץ או מעבורת; אם אפשר להגיע ברכב או ברגל – אל תבחר boat. ערך "flight" (טיסה) רק למעבר בין ערים רחוקות מאוד, כשטיסה היא הדרך הסבירה (מעל כ-6 שעות נסיעה). ללא הסברים. זו המלצה כללית מתוך ידע כללי בלבד, ללא נתוני מפה או זמן אמת.\nהמקטעים:\n${list}`;
@@ -414,9 +414,25 @@ async function recommendModes(di){
   const oldMins=day.segmentMinutes||{};day.segmentMinutes={};segs.forEach((s,i)=>{const k=`${s.a.id}__${s.b.id}`;if((day.segmentUserModes||{})[k]){if(oldMins[k])day.segmentMinutes[k]=oldMins[k];return} // בחירה ידנית נשמרת
    day.segmentRecommendations[k]=modes[i];if(mins)day.segmentMinutes[k]=mins[i]});
   forceAccessModes(day,day.segmentRecommendations,day.segmentMinutes); // שייט, רכבל וטיסה בין תחנות גישה
-  renderDays();scheduleAutoSave(0);toast('המלצות התחבורה עודכנו');
- }catch(err){toast(err.message||'לא ניתן לקבל המלצות כרגע')}
- finally{const b=document.querySelector(`[data-recommend-day="${di}"]`);if(b){b.disabled=false;b.textContent='🚦 המלץ על תחבורה לכל מקטע'}}
+  if(!quiet){renderDays();scheduleAutoSave(0);toast('המלצות התחבורה עודכנו')}
+  return true;
+ }catch(err){if(quiet)throw err;toast(err.message||'לא ניתן לקבל המלצות כרגע');return false}
+ finally{const b=quiet?null:document.querySelector(`[data-recommend-day="${di}"]`);if(b){b.disabled=false;b.textContent='🚦 המלץ על תחבורה לכל מקטע'}}
+}
+// המלצות תחבורה לכל הטיול: רק מצב ההגעה והזמנים, בלי לשנות סדר, מקומות או עוגנים; בחירות ידניות ומקטעי שייט/רכבל/טיסה נשמרים
+async function recommendAllTransport(){
+ const go=$('aiTransportGo');readInputs();
+ const idx=draftDays.map((d,i)=>i).filter(i=>dayItems(draftDays[i]).filter(x=>x.label).length>=2);
+ if(!idx.length){toast('אין ימים עם לפחות שני מקומות');return}
+ go.disabled=true;let done=0;const failed=[];
+ try{
+  for(const i of idx){
+   go.textContent=`🚦 יום ${i+1} (${done+1}/${idx.length})…`;
+   try{await recommendModes(i,true)}catch(e){failed.push(i+1);if(/מפתח Gemini|מגבלת/.test(e.message||'')){toast(e.message);break}}
+   done++;renderDays();scheduleAutoSave(0);
+  }
+ }finally{go.disabled=false;go.textContent='🚦 המלץ תחבורה לכל הטיול (בלי לשנות דבר אחר)'}
+ toast(failed.length?`הושלם. לא הצלחתי בימים: ${failed.join(', ')}. אפשר לנסות אותם שוב ביום עצמו.`:`המלצות התחבורה עודכנו ב-${idx.length} ימים`);
 }
 function daySummaryHtml(d,di){
  const places=d.places||[];
@@ -830,6 +846,14 @@ async function shareTrip(t){
   }
  }catch{}
  downloadBlob(f.blob,f.fileName);toast('קובץ HTML נוצר והורד. אפשר לצרף אותו להודעת WhatsApp.');
+}
+// קובץ JSON לשיחה עם Claude: אותו פורמט של הייבוא, כולל כל התיקונים הידניים, עם הוראות עריכה
+function exportTripJson(t){
+ const trip=tripForTransfer(t);
+ const obj={format:'travel-journal-trip-v2',claudeInstructions:'זהו טיול מיומן הטיולים, כולל תיקונים ידניים שנעשו באפליקציה. ערוך רק מה שביקשתי. החזר קובץ JSON אחד באותו מבנה בדיוק. שמור כל שדה קיים כפי שהוא, במיוחד id של מקומות, segmentRecommendations, segmentUserModes, segmentManualMinutes, sleepAt, coords, accessHint, accessName, accessStop, accessRole ו-verified. מקום חדש שתוסיף: בלי id. אל תוסיף זמני נסיעה. שמור על הפורמט של תחנות מזח, רכבל ושדה תעופה. ⚠️ רק לקושי גישה או למידע שלא אומת. בסוף כתוב סיכום קצר של מה שהשתנה.',trip};
+ const latin=String(t.name||'').replace(/[^A-Za-z0-9 _-]/g,' ').replace(/\s+/g,' ').trim().replace(/ /g,'-');
+ downloadBlob(new Blob([JSON.stringify(obj,null,1)],{type:'application/json'}),`${latin||'trip'}-${new Date().toISOString().slice(0,10)}.json`);
+ toast('קובץ JSON נוצר. אפשר לצרף אותו לשיחה עם Claude ולבקש שינויים. את הקובץ המעודכן מייבאים חזרה (נוצר טיול חדש לצד הקיים).');
 }
 async function exportTrip(t){
  const f=await buildTripFile(t);if(!f)return;
@@ -1472,11 +1496,11 @@ ${L.join('\n')}
 ## איך לעבוד
 1. אם חסר פרט שבלעדיו אי אפשר לתכנן (למשל מספר הימים או היעד), שאל לכל היותר 3 שאלות קצרות. אחרת התחל לתכנן בלי לשאול.
 2. השתמש בחיפוש ברשת (אם זמין לך) כדי לוודא נקודות קריטיות: מזחים ונקודות יציאה לשייט, תחנות רכבל, שדות תעופה וטרמינלים, שעות פעילות, היתרים ודרישות כניסה, ומצב הדרכים והעונה. מה שלא הצלחת לאמת סמן במפורש בהערות של המקום עם "⚠️ לא אומת".
-3. תכנן לפי תקציב זמן ולא לפי מספר יעדים. לכל יום חשב שעות נסיעה, משך ביקור בכל אתר, ארוחות ומנוחה. אל תחרוג ממקסימום שעות הנסיעה שציינתי. ביום מעבר ארוך השאר יעד אחד או שניים, ואל תמלא ימים ביעדים רק כדי להגיע למספר. סמן בהערות מה חובה ומה אופציונלי.
-4. סדר את הימים בהיגיון גיאוגרפי, בלי חזרות הלוך ושוב. הלינה בלילה נקבעת בעוגן של סוף היום ושל תחילת היום הבא. אם ציינתי מקומות לינה, השתמש בשמם המדויק כעוגנים וכבד את מספר הלילות. אם ציינתי נקודת התחלה או סיום, הם העוגן הראשון והאחרון.
+3. תכנן לפי תקציב זמן ולא לפי מספר יעדים. לכל יום חשב שעות נסיעה, משך ביקור בכל אתר, ארוחות ומנוחה. אל תחרוג ממקסימום שעות הנסיעה שציינתי. ביום מעבר ארוך השאר יעד אחד או שניים, ואל תמלא ימים ביעדים רק כדי להגיע למספר. סמן בהערות מה חובה ומה אופציונלי במילים "★ חובה" או "אופציונלי" (בלי ⚠️).
+4. סדר את הימים בהיגיון גיאוגרפי, בלי חזרות הלוך ושוב. הלינה בלילה נקבעת בעוגן של סוף היום ושל תחילת היום הבא. אם ציינתי מקומות לינה, השתמש בשמם המדויק כעוגנים וכבד את מספר הלילות. אם ציינתי נקודת התחלה או סיום, הם העוגן הראשון והאחרון. כשהיום מתחיל או מסתיים בטיסה, אל תשים את שדה התעופה גם כעוגן וגם כתחנת ✈️ (נוצר מקטע באורך אפס): העוגן הוא המקום שממנו יוצאים לשדה או אליו מגיעים ממנו (מלון, עיר או כתובת הבית), ותחנת הטיסה היא פריט ברשימת המקומות. אם אין מקום כזה השאר את העוגן ריק.
 5. אל תכלול מסעדות ובתי קפה אלא אם ביקשתי, ואל תמציא עסקים, מלונות או כתובות. אם אינך בטוח במקום, אל תכלול אותו.
 6. ליעדים שאין להם נקודה אחת במפות (נהר, אגם, מפרץ, עמק, מעבר הרים, הר, כפר) קבע נקודת גישה אמיתית וקיימת (מזח, חניה, תצפית, כניסה, תחנת רכבל) וכתוב אותה בשדה address ובהערות.
-7. נקודות קושי בגישה: לכל מקום או יום שהגישה אליו מוגבלת (דרך לא סלולה, אופנוע, הליכה, טרק, שייט, רכבל, עונת גשמים או מפולות, היתרים) כתוב בהערות של המקום ושל היום את סוג הגישה, אם מומלץ או נדרש מדריך או נהג מקומי, מה כדאי לברר מראש, ו"⚠️" בתחילת ההערה. אתה לא רשות בטיחות: ניסח כהמלצה לבדיקה מול מפעיל מקומי.
+7. נקודות קושי בגישה: לכל מקום או יום שהגישה אליו מוגבלת (דרך לא סלולה, אופנוע, הליכה, טרק, שייט, רכבל, עונת גשמים או מפולות, היתרים) כתוב בהערות של המקום ושל היום את סוג הגישה, אם מומלץ או נדרש מדריך או נהג מקומי, ומה כדאי לברר מראש, ו"⚠️" בתחילת ההערה. השתמש ב-⚠️ רק לקושי גישה או למידע שלא אומת, ולא לשום דבר אחר. אתה לא רשות בטיחות: ניסח כהמלצה לבדיקה מול מפעיל מקומי.
 8. שייט, רכבל וטיסה פרק לתחנות נפרדות ברשימת המקומות של היום (מבנה בהמשך): לפני רצף יעדי שייט מזח יציאה ואחריו מזח עגינה, לפני יעד שמגיעים אליו ברכבל תחנת הרכבל התחתונה ואחריו תחנת חזרה, ולכל טיסה שדה תעופה להמראה (עם הטרמינל המתאים) ושדה תעופה לנחיתה. שדה תעופה אינו יעד לביקור, הוא רק תחנת טיסה.
 9. אל תכתוב זמני נסיעה או מסלולים בין המקומות. האפליקציה מחשבת אותם בעצמה.
 
@@ -1492,7 +1516,7 @@ ${L.join('\n')}
   "days":[
    {
     "date":"YYYY-MM-DD או ריק",
-    "anchor":"נקודת תחילת היום: עברית (English name, City, Country)",
+    "anchor":"נקודת תחילת היום: עברית (English name, Country) או לעיר: City, Country. אל תחזור על שם העיר פעמיים",
     "endAnchor":"נקודת סוף היום (הלינה) באותו פורמט; ביום האחרון נקודת הסיום",
     "sleepAt":"כמו endAnchor",
     "transferNote":"משפט קצר ביום מעבר ארוך (בלי זמנים), אחרת ריק",
@@ -1516,7 +1540,7 @@ ${L.join('\n')}
 - רכבל: "name":"🚠 תחנת רכבל – יציאה (…)" או "🚠 תחנת רכבל – חזרה (…)", "accessStop":"cablecar"
 - טיסה: "name":"✈️ שדה תעופה – המראה (Da Nang International Airport, Terminal 1)" או "✈️ שדה תעופה – נחיתה (…)", "accessStop":"airport"
 בכל אחד גם "accessRole":"start" (יציאה, המראה) או "end" (עגינה, חזרה, נחיתה), ו-"searchText" באנגלית.
-כללים: שמות אתרים בעברית רק כשאתה בטוח בתעתיק, אחרת באנגלית בלבד; כל המקומות עם town ו-address באנגלית; הקובץ חייב להיות JSON תקין בקידוד UTF-8.
+כללים: שמות אתרים בעברית רק כשאתה בטוח בתעתיק, אחרת באנגלית בלבד; כל המקומות עם town ו-address באנגלית; אל תחזור על אותו שם פעמיים בעברית ובסוגריים (אם השם זהה כתוב אותו פעם אחת); הקובץ חייב להיות JSON תקין בקידוד UTF-8.
 
 ## מסירה
 צור את הקובץ בפועל (למשל בכלי יצירת קבצים) ושלח אותו אליי, ובצ'אט כתוב סיכום קצר: מסלול האזורים, נקודות הקושי המרכזיות, ומה לא אומת. אם אין לך אפשרות ליצור קבצים, כתוב את ה-JSON בבלוק קוד אחד בלי טקסט נוסף, ואם הוא ארוך מדי חלק אותו לפי ימים והמשך כשאבקש.`;
@@ -1748,6 +1772,7 @@ sleepAt הוא עיר או אזור הלינה, בפורמט "שם בעברית 
  finally{go.disabled=false;$('aiBuildGo').disabled=false;aiBar(false)}
 }
 $('aiReorgGo').addEventListener('click',()=>reorganizeTrip());
+$('aiTransportGo').addEventListener('click',recommendAllTransport);
 function syncUndoReorg(){const b=$('aiUndoReorg');if(b)b.hidden=!reorgSnapshot}
 $('aiUndoReorg').addEventListener('click',()=>{
  if(!reorgSnapshot)return;if(!confirm('לבטל את הארגון האחרון ולהחזיר את הימים למצב שלפניו?'))return;
@@ -1916,6 +1941,7 @@ $('tripDetailsToggle').addEventListener('click',()=>{const fields=$('tripDetails
 $('tripStart').addEventListener('input',()=>{applyDates();if(openDayIdx===null&&!$('editor').hidden)renderDays()});
 window.addEventListener('pagehide',()=>{if(!$('editor').hidden)persistDraft(false)});
 $('shareTripBtn').addEventListener('click',()=>{readInputs();const t={id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays};shareTrip(t)});
+$('exportJsonBtn').addEventListener('click',()=>{readInputs();exportTripJson({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays,aiRequest:draftTripObj.aiRequest})});
 $('exportTripBtn').addEventListener('click',()=>{readInputs();exportTrip({id:editingId||uid(),name:$('tripName').value.trim()||'טיול ללא שם',start:$('tripStart').value,end:$('tripEnd').value,notes:$('tripNotes').value.trim(),attachments:draftTripObj.attachments||[],days:draftDays})});
 $('days').addEventListener('input',e=>{
  const el=e.target;
