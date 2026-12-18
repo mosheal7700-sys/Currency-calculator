@@ -303,3 +303,14 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .ai-tools-app{border:1px dashed #d9a;border-radius:10px;padding:8px 10px;margin:8px 0}
 .ai-tools-app>summary{cursor:pointer;font-weight:700;font-size:.9rem}
 .ai-from-file{color:#8a4b00;background:#fff4dc;border-radius:8px;padding:6px 8px;font-size:.85rem}
+
+/* 11.51 */
+.brief-box{width:min(94vw,780px);max-width:none;box-sizing:border-box}
+.brief-box .br-body{overflow-x:hidden}
+.brief-box *{min-width:0;box-sizing:border-box}
+.br-checks{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.br-checks .ai-check{align-items:flex-start}
+.br-row{display:flex;gap:6px;align-items:center}
+.br-f select,.br-f input,.br-f textarea{max-width:100%}
+.br-f input[type=checkbox],.br-checks input{width:auto!important;flex:none;margin:3px 0 0}
+.br-checks .ai-check span{white-space:normal}
