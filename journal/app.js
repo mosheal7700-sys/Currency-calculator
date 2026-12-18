@@ -650,6 +650,44 @@ async function copyDayPlaces(di){
  for(const p of src.places)draftDays[target].places.push(await clonePlaceDeep(p));
  renderDays();scheduleAutoSave(0);toast(`${src.places.length} מקומות הועתקו ליום ${target+1}`);
 }
+// ===== תמונות אוטומטיות של מקומות (ויקיפדיה וויקימדיה Commons, בלי מפתח ובלי Gemini) =====
+const PHOTO_BAD=/(\bmap\b|logo|flag|coat[ _]of[ _]arms|diagram|icon|screenshot|\.svg|\.pdf|\.tif|\.djvu)/i;
+function photoQueries(p){
+ const full=String(p.name||''),m=full.match(/\(([^)]*[A-Za-z][^)]*)\)\s*$/);
+ const en=(m?m[1]:(/[A-Za-z]/.test(p.searchText||'')?p.searchText:'')).replace(/,.*$/,'').trim();
+ const town=String(p.town||'').split(',')[0].trim();
+ const qs=[];if(en){qs.push(en);if(town&&!en.toLowerCase().includes(town.toLowerCase()))qs.push(`${en} ${town}`)}
+ return qs;
+}
+async function wikiJson(url){const r=await fetch(url);if(!r.ok)throw new Error('http '+r.status);return r.json()}
+async function fetchPlacePhotos(p){
+ const qs=photoQueries(p);if(!qs.length)return [];
+ const out=[],seen=new Set();
+ const add=(url,title,page)=>{if(!url||seen.has(url)||PHOTO_BAD.test(title||'')||out.length>=3)return;seen.add(url);out.push({url,title:String(title||'').replace(/^File:/,'').replace(/\.[a-z]+$/i,''),page})};
+ for(const q of qs){
+  if(out.length>=3)break;
+  try{const j=await wikiJson(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=480`);
+   Object.values(j.query?.pages||{}).forEach(pg=>pg.thumbnail&&add(pg.thumbnail.source,pg.title,`https://en.wikipedia.org/wiki/${encodeURIComponent(String(pg.title).replace(/ /g,'_'))}`))}catch{}
+  try{const j=await wikiJson(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q+' filetype:bitmap')}&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=480`);
+   Object.values(j.query?.pages||{}).sort((a,b)=>(a.index||0)-(b.index||0)).forEach(pg=>{const ii=pg.imageinfo&&pg.imageinfo[0];if(ii)add(ii.thumburl||ii.url,pg.title,ii.descriptionurl)})}catch{}
+ }
+ return out;
+}
+function photosHtml(p,di,pi){
+ if(p.accessStop)return '';
+ const ph=Array.isArray(p.photos)?p.photos:[];
+ const strip=ph.length?`<div class="place-photos">${ph.map((x,i)=>`<figure><a href="${esc(x.page||x.url)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(x.url)}" alt="${esc(x.title)}" onerror="this.closest('figure').classList.add('broken')"></a><figcaption>${esc(String(x.title).slice(0,45))}</figcaption><button type="button" class="photo-x" data-photo-del="${di}-${pi}-${i}" aria-label="הסר תמונה">✕</button></figure>`).join('')}</div><small class="photo-credit">תמונות: ויקיפדיה / ויקימדיה Commons, לפי שם המקום. בדוק שהן מתאימות, ואפשר להסיר.</small>`:'';
+ return `${strip}<div class="photo-actions"><button type="button" class="secondary small" data-photo-find="${di}-${pi}">🖼 ${ph.length?'חפש תמונות אחרות':'הוסף תמונות מויקימדיה'}</button></div>`;
+}
+async function addPhotosToTrip(){
+ const go=$('aiPhotosGo');readInputs();
+ const todo=[];draftDays.forEach(d=>(d.places||[]).forEach(p=>{if(!p.accessStop&&!(p.photos||[]).length&&photoQueries(p).length)todo.push(p)}));
+ if(!todo.length){toast('אין מקומות בלי תמונות');return}
+ go.disabled=true;let done=0,found=0;
+ const worker=async()=>{while(todo.length){const p=todo.shift();try{const ph=await fetchPlacePhotos(p);if(ph.length){p.photos=ph;found++}}catch{}done++;go.textContent=`🖼 מחפש תמונות… ${done}`}};
+ try{await Promise.all([worker(),worker(),worker()])}finally{go.disabled=false;go.textContent='🖼 הוסף תמונות לכל המקומות (ויקימדיה, בלי Gemini)'}
+ renderDays();scheduleAutoSave(0);toast(`נמצאו תמונות ל-${found} מתוך ${done} מקומות. תמונה של מקום פחות מוכר עלולה להיות לא מתאימה, אפשר להסיר`);
+}
 function renderPlace(p,di,pi){
  const open=!!p.expanded;
  const title=p.name||p.searchText||p.address||`מיקום ${pi+1} – טרם הוגדר`;
@@ -672,6 +710,7 @@ function renderPlace(p,di,pi){
    </label>
    <div class="search-actions"><button type="button" class="secondary small" data-find-place="${di}-${pi}">✨ זהה מקום עם Gemini</button><span class="search-status" id="searchStatus${di}-${pi}"></span><span class="voice-status" id="voiceStatus${di}-${pi}" aria-live="polite"></span></div>
    <div class="place-links">${navLinks(p)}</div>
+   ${photosHtml(p,di,pi)}
    ${p.detailsVisible?`<div class="identified-details">
     <label>שם המקום
      <div class="search-input-row">
@@ -738,7 +777,7 @@ function scheduleAutoSave(delay=700){
  autoSaveTimer=setTimeout(()=>{autoSaveTimer=null;persistDraft(false)},delay);
 }
 function save(){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=null}persistDraft(true);render()}
-function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.attachments=linksOnly(copy.attachments);copy.days=(copy.days||[]).map(d=>({...d,attachments:linksOnly(d.attachments),places:(d.places||[]).map(p=>{delete p.expanded;p.attachments=linksOnly(p.attachments);return p})}));return copy}
+function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.attachments=linksOnly(copy.attachments);copy.days=(copy.days||[]).map(d=>({...d,attachments:linksOnly(d.attachments),places:(d.places||[]).map(p=>{delete p.expanded;delete p.photos;p.attachments=linksOnly(p.attachments);return p})}));return copy}
 async function compressToBase64Url(text){
  if(!('CompressionStream'in window))return null;
  const stream=new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -1863,6 +1902,7 @@ sleepAt הוא עיר או אזור הלינה, בפורמט "שם בעברית 
 }
 $('aiReorgGo').addEventListener('click',()=>reorganizeTrip());
 $('aiTransportGo').addEventListener('click',recommendAllTransport);
+$('aiPhotosGo').addEventListener('click',addPhotosToTrip);
 // בטיול שיובא מקובץ (כנראה נבנה עם Claude): אישור לפני כל כלי Gemini, כדי שלא יידרס תכנון בלחיצה שגויה
 $('aiAppTools').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||b.id==='aiUndoReorg'||!draftTripObj.fromFile)return;
@@ -2118,6 +2158,10 @@ $('days').addEventListener('click',e=>{
   if(day.segmentMinutes)delete day.segmentMinutes[key];if(day.segmentManualMinutes)delete day.segmentManualMinutes[key]; // הזמן היה לאמצעי אחר
   renderDays();scheduleAutoSave(0);toast('נבחר אמצעי אחר. אפשר להזין זמן נסיעה עם ✎');return;
  }
+ const phFind=e.target.closest('[data-photo-find]');
+ if(phFind){const [d,pp]=phFind.dataset.photoFind.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(!pl)return;phFind.disabled=true;phFind.textContent='מחפש תמונות…';const had=(pl.photos||[]).map(x=>x.url);fetchPlacePhotos(pl).then(ph=>{const fresh=ph.filter(x=>!had.includes(x.url));if(!ph.length){toast('לא נמצאו תמונות למקום הזה')}else{pl.photos=fresh.length?fresh:ph;scheduleAutoSave(0)}renderDays()}).catch(()=>{toast('לא ניתן להביא תמונות כרגע (אין חיבור?)');renderDays()});return}
+ const phDel=e.target.closest('[data-photo-del]');
+ if(phDel){const [d,pp,i]=phDel.dataset.photoDel.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(pl&&pl.photos){pl.photos.splice(i,1);renderDays();scheduleAutoSave(0)}return}
  const splitBtn=e.target.closest('[data-split-flight]');
  if(splitBtn){const box=splitBtn.closest('[data-seg]');const [di,si]=(box?.dataset.seg||'').split('-').map(Number);splitFlight(di,si,splitBtn);return}
  const etaBtn=e.target.closest('[data-edit-eta]');
