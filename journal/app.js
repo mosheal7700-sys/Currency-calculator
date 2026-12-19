@@ -934,13 +934,10 @@ ${notes}
 ${tripLinks}
 <p><a class="share" href="${esc(href)}" target="_blank" rel="noopener">פתח / ייבא את הטיול באפליקציה</a></p>
 <details class="fallback" open><summary>הכפתור לא נפתח? (למשל מתוך WhatsApp)</summary>
-<p><strong>הכי פשוט:</strong> בתוך WhatsApp או בצפייה בקובץ, בחר „⋮ / שתף / פתח באמצעות” ← Chrome או Safari, וגם הכפתור שלמעלה יעבוד. אפשר לנסות גם:</p>
-<p><a class="share" style="display:inline-block;margin:2px" href="intent://${esc(href.replace(/^https?:\/\//,''))}#Intent;scheme=https;package=com.android.chrome;end">פתח ב-Chrome (אנדרואיד)</a> <a class="share" style="display:inline-block;margin:2px" href="googlechromes://${esc(href.replace(/^https?:\/\//,''))}">פתח ב-Chrome (אייפון)</a></p>
-<p class="muted">שני הכפתורים האלה ניסיוניים ולא תמיד עובדים בתוך WhatsApp. אם לא, ההעתקה למטה תמיד עובדת.</p>
-<p>1. לחץ לחיצה ארוכה בתיבה, בחר „בחר הכול” ו„העתק”.<br>2. פתח את Safari או Chrome, הדבק בשורת הכתובת ופתח.</p>
+<p><strong>דרך 1, העתקת הקישור:</strong> לחץ „העתק קישור”, פתח את Chrome או Safari, הדבק בשורת הכתובת ופתח.</p>
 <textarea readonly rows="3" dir="ltr" onfocus="this.select()" style="width:100%;font-size:14px">${esc(href)}</textarea>
 <p><button type="button" class="share" style="border:0;font-size:1em;cursor:pointer" onclick="var t=this.parentNode.previousElementSibling,m=this.nextElementSibling;t.focus();t.select();t.setSelectionRange(0,t.value.length);var ok=false;try{ok=document.execCommand('copy')}catch(e){}if(!ok&&navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true}m.textContent=ok?'הקישור הועתק ✓':'לא הצלחתי להעתיק – העתק ידנית מהתיבה';">📋 העתק קישור</button> <span class="muted"></span></p>
-<p>דרך נוספת: פתח את האפליקציה ← „ייבוא טיול / שחזור גיבוי” ← בחר את קובץ ה-HTML הזה (שמור אותו קודם ב„קבצים”).</p>
+<p><strong>דרך 2, הורדת הקובץ:</strong> בתוך WhatsApp לחץ על הקובץ ושמור או הורד אותו למכשיר. אחר כך פתח אותו מתוך „קבצים” בעזרת Chrome, או פתח את האפליקציה ← „ייבוא טיול / שחזור גיבוי” ← בחר את קובץ ה-HTML הזה.</p>
 <p><a href="${esc(href.split('#')[0])}">פתח את האפליקציה (בלי הטיול)</a></p></details>
 <p class="muted">הקישור מכיל את נתוני הטיול. פתחו אותו כדי לייבא עותק ליומן באפליקציה, או ייבאו את הקובץ דרך „ייבוא טיול מקובץ”. מפתח Gemini והגדרות אישיות אינם נכללים. קישורים מצורפים נכללים; תמונות ומסמכים שנשמרו במכשיר השולח אינם נכללים.</p>
 </header>
