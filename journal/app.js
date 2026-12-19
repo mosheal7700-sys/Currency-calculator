@@ -716,18 +716,19 @@ function photoQueries(p){
  return qs;
 }
 async function wikiJson(url){const r=await fetch(url);if(!r.ok)throw new Error('http '+r.status);return r.json()}
-async function fetchPlacePhotos(p){
+// מחזיר עד 3 תמונות חדשות; exclude = כתובות שכבר הוצגו או הוסרו (כדי ש"חפש אחרות" יביא תמונות אחרות)
+async function fetchPlacePhotos(p,exclude=[]){
  const qs=photoQueries(p);if(!qs.length)return [];
- const out=[],seen=new Set();
- const add=(url,title,page)=>{if(!url||seen.has(url)||PHOTO_BAD.test(title||'')||out.length>=3)return;seen.add(url);out.push({url,title:String(title||'').replace(/^File:/,'').replace(/\.[a-z]+$/i,''),page})};
+ const skip=new Set(exclude);const pool=[],seen=new Set();
+ const add=(url,title,page)=>{if(!url||seen.has(url)||skip.has(url)||PHOTO_BAD.test(title||''))return;seen.add(url);pool.push({url,title:String(title||'').replace(/^File:/,'').replace(/\.[a-z]+$/i,''),page})};
  for(const q of qs){
-  if(out.length>=3)break;
-  try{const j=await wikiJson(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=480`);
-   Object.values(j.query?.pages||{}).forEach(pg=>pg.thumbnail&&add(pg.thumbnail.source,pg.title,`https://en.wikipedia.org/wiki/${encodeURIComponent(String(pg.title).replace(/ /g,'_'))}`))}catch{}
-  try{const j=await wikiJson(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q+' filetype:bitmap')}&gsrlimit=6&prop=imageinfo&iiprop=url&iiurlwidth=480`);
+  try{const j=await wikiJson(`https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=3&prop=pageimages&piprop=thumbnail&pithumbsize=480`);
+   Object.values(j.query?.pages||{}).sort((a,b)=>(a.index||0)-(b.index||0)).forEach(pg=>pg.thumbnail&&add(pg.thumbnail.source,pg.title,`https://en.wikipedia.org/wiki/${encodeURIComponent(String(pg.title).replace(/ /g,'_'))}`))}catch{}
+  try{const j=await wikiJson(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q+' filetype:bitmap')}&gsrlimit=24&prop=imageinfo&iiprop=url&iiurlwidth=480`);
    Object.values(j.query?.pages||{}).sort((a,b)=>(a.index||0)-(b.index||0)).forEach(pg=>{const ii=pg.imageinfo&&pg.imageinfo[0];if(ii)add(ii.thumburl||ii.url,pg.title,ii.descriptionurl)})}catch{}
+  if(pool.length>=3)break;
  }
- return out;
+ return pool.slice(0,3);
 }
 function photosHtml(p,di,pi){
  if(p.accessStop)return '';
@@ -740,7 +741,7 @@ async function addPhotosToTrip(){
  const todo=[];draftDays.forEach(d=>(d.places||[]).forEach(p=>{if(!p.accessStop&&!(p.photos||[]).length&&photoQueries(p).length)todo.push(p)}));
  if(!todo.length){toast('אין מקומות בלי תמונות');return}
  go.disabled=true;let done=0,found=0;
- const worker=async()=>{while(todo.length){const p=todo.shift();try{const ph=await fetchPlacePhotos(p);if(ph.length){p.photos=ph;found++}}catch{}done++;go.textContent=`🖼 מחפש תמונות… ${done}`}};
+ const worker=async()=>{while(todo.length){const p=todo.shift();try{const ph=await fetchPlacePhotos(p,p.photoSeen||[]);if(ph.length){p.photos=ph;p.photoSeen=[...new Set([...(p.photoSeen||[]),...ph.map(x=>x.url)])];found++}}catch{}done++;go.textContent=`🖼 מחפש תמונות… ${done}`}};
  try{await Promise.all([worker(),worker(),worker()])}finally{go.disabled=false;go.textContent='🖼 הוסף תמונות לכל המקומות (ויקימדיה, בלי Gemini)'}
  renderDays();scheduleAutoSave(0);toast(`נמצאו תמונות ל-${found} מתוך ${done} מקומות. תמונה של מקום פחות מוכר עלולה להיות לא מתאימה, אפשר להסיר`);
 }
@@ -834,7 +835,7 @@ function scheduleAutoSave(delay=700){
  autoSaveTimer=setTimeout(()=>{autoSaveTimer=null;persistDraft(false)},delay);
 }
 function save(){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=null}persistDraft(true);render()}
-function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.attachments=linksOnly(copy.attachments);copy.days=(copy.days||[]).map(d=>({...d,attachments:linksOnly(d.attachments),places:(d.places||[]).map(p=>{delete p.expanded;if(p.photos){p.photos=p.photos.filter(x=>x.manual);if(!p.photos.length)delete p.photos}p.attachments=linksOnly(p.attachments);return p})}));return copy}
+function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.attachments=linksOnly(copy.attachments);copy.days=(copy.days||[]).map(d=>({...d,attachments:linksOnly(d.attachments),places:(d.places||[]).map(p=>{delete p.expanded;delete p.photoSeen;if(p.photos){p.photos=p.photos.filter(x=>x.manual);if(!p.photos.length)delete p.photos}p.attachments=linksOnly(p.attachments);return p})}));return copy}
 async function compressToBase64Url(text){
  if(!('CompressionStream'in window))return null;
  const stream=new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -2226,11 +2227,11 @@ $('days').addEventListener('click',e=>{
   renderDays();scheduleAutoSave(0);toast('נבחר אמצעי אחר. אפשר להזין זמן נסיעה עם ✎');return;
  }
  const phFind=e.target.closest('[data-photo-find]');
- if(phFind){const [d,pp]=phFind.dataset.photoFind.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(!pl)return;phFind.disabled=true;phFind.textContent='מחפש תמונות…';const had=(pl.photos||[]).filter(x=>!x.manual).map(x=>x.url);fetchPlacePhotos(pl).then(ph=>{const fresh=ph.filter(x=>!had.includes(x.url));if(!ph.length){toast('לא נמצאו תמונות למקום הזה')}else{pl.photos=[...(pl.photos||[]).filter(x=>x.manual),...(fresh.length?fresh:ph)];scheduleAutoSave(0)}renderDays()}).catch(()=>{toast('לא ניתן להביא תמונות כרגע (אין חיבור?)');renderDays()});return}
+ if(phFind){const [d,pp]=phFind.dataset.photoFind.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(!pl)return;phFind.disabled=true;phFind.textContent='מחפש תמונות…';const shown=(pl.photos||[]).filter(x=>!x.manual).map(x=>x.url);pl.photoSeen=[...new Set([...(pl.photoSeen||[]),...shown])];fetchPlacePhotos(pl,pl.photoSeen).then(ph=>{if(!ph.length){const hadSome=pl.photoSeen.length>0;pl.photoSeen=[];toast(hadSome?'אין עוד תמונות חדשות למקום הזה. החיפוש הבא יתחיל מחדש':'לא נמצאו תמונות למקום הזה')}else{pl.photos=[...(pl.photos||[]).filter(x=>x.manual),...ph];pl.photoSeen=[...new Set([...pl.photoSeen,...ph.map(x=>x.url)])];scheduleAutoSave(0)}renderDays()}).catch(()=>{toast('לא ניתן להביא תמונות כרגע (אין חיבור?)');renderDays()});return}
  const phAdd=e.target.closest('[data-photo-add]');
  if(phAdd){const [d,pp]=phAdd.dataset.photoAdd.split('-').map(Number);const box=phAdd.closest('.photo-add');const url=safeHttp(box.querySelector('.photo-url').value.trim());const cap=box.querySelector('.photo-cap').value.trim();if(!url){toast('הדבק קישור תקין לתמונה (https://…)');return}readInputs();const pl=draftDays[d]?.places[pp];if(!pl)return;pl.photos=[{url,title:cap||'תמונה שלי',page:url,manual:true},...(pl.photos||[])];renderDays();scheduleAutoSave(0);return}
  const phDel=e.target.closest('[data-photo-del]');
- if(phDel){const [d,pp,i]=phDel.dataset.photoDel.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(pl&&pl.photos){pl.photos.splice(i,1);renderDays();scheduleAutoSave(0)}return}
+ if(phDel){const [d,pp,i]=phDel.dataset.photoDel.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(pl&&pl.photos){const [gone]=pl.photos.splice(i,1);if(gone&&!gone.manual)pl.photoSeen=[...new Set([...(pl.photoSeen||[]),gone.url])];renderDays();scheduleAutoSave(0)}return}
  const splitBtn=e.target.closest('[data-split-flight]');
  if(splitBtn){const box=splitBtn.closest('[data-seg]');const [di,si]=(box?.dataset.seg||'').split('-').map(Number);splitFlight(di,si,splitBtn);return}
  const etaBtn=e.target.closest('[data-edit-eta]');
