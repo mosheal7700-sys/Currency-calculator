@@ -946,6 +946,14 @@ ${daysHtml||'<p>לא הוגדרו ימים בטיול.</p>'}
 </body>
 </html>`;
 }
+// שם קובץ מתוך שם הטיול. he=true: עברית נשארת (קובץ JSON להורדה); אחרת תעתיק לאותיות לטיניות (WhatsApp/iOS משבשים עברית)
+const HE_LAT={א:'a',ב:'b',ג:'g',ד:'d',ה:'a',ו:'o',ז:'z',ח:'ch',ט:'t',י:'i',כ:'k',ך:'k',ל:'l',מ:'m',ם:'m',נ:'n',ן:'n',ס:'s',ע:'a',פ:'p',ף:'f',צ:'tz',ץ:'tz',ק:'k',ר:'r',ש:'sh',ת:'t'};
+function tripFileSlug(name,he){
+ let s=String(name||'');
+ if(he)s=s.replace(/[^\p{L}\p{N} _-]/gu,' ');
+ else s=s.replace(/[א-ת]/g,c=>HE_LAT[c]??'').replace(/[^A-Za-z0-9 _-]/g,' ');
+ return s.replace(/\s+/g,' ').trim().slice(0,50).replace(/ /g,'-');
+}
 function downloadBlob(blob,fileName){
  const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=fileName;a.style.display='none';
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000);
@@ -962,7 +970,7 @@ async function buildTripFile(t){
   }
   const tripName=String(t.name||'טיול ללא שם');
   const blob=new Blob(['﻿',buildTripHtml(t,shareUrl.href)],{type:'text/html;charset=utf-8'});
-  const latin=tripName.replace(/[^A-Za-z0-9 _-]/g,' ').replace(/\s+/g,' ').trim().replace(/ /g,'-');
+  const latin=tripFileSlug(tripName,false);
   const fileName=`${latin||'trip'}-${new Date().toISOString().slice(0,10)}.html`; // שם ASCII בלבד: שמות בעברית הפכו לג׳יבריש ב-WhatsApp/iOS
   return {blob,fileName,tripName};
  }catch(err){console.error('buildTripFile error:',err);toast('לא ניתן ליצור את קובץ ה-HTML. נסה שוב.');return null}
@@ -982,7 +990,7 @@ async function shareTrip(t){
 function exportTripJson(t){
  const trip=tripForTransfer(t);
  const obj={format:'travel-journal-trip-v2',claudeInstructions:'זהו טיול מיומן הטיולים, כולל תיקונים ידניים שנעשו באפליקציה. ערוך רק מה שביקשתי. החזר קובץ JSON אחד באותו מבנה בדיוק. שמור כל שדה קיים כפי שהוא, במיוחד id של מקומות, segmentRecommendations, segmentUserModes, segmentManualMinutes, sleepAt, coords, accessHint, accessName, accessStop, accessRole ו-verified. מקום חדש שתוסיף: בלי id. אל תוסיף זמני נסיעה. שמור על הפורמט של תחנות מזח, רכבל ושדה תעופה. כשמבקשים להוסיף ימים: מקם אותם במיקום הגיאוגרפי הנכון בטיול, עדכן את הלינה והעוגנים של הימים השכנים אם צריך, אל תשנה ימים אחרים, והחזר את כל הטיול. ⚠️ רק לקושי גישה או למידע שלא אומת. בסוף כתוב סיכום קצר של מה שהשתנה.',trip};
- const latin=String(t.name||'').replace(/[^A-Za-z0-9 _-]/g,' ').replace(/\s+/g,' ').trim().replace(/ /g,'-');
+ const latin=tripFileSlug(t.name,true);
  downloadBlob(new Blob([JSON.stringify(obj,null,1)],{type:'application/json'}),`${latin||'trip'}-${new Date().toISOString().slice(0,10)}.json`);
  toast('קובץ JSON נוצר. אפשר לצרף אותו לשיחה עם Claude ולבקש שינויים. את הקובץ המעודכן מייבאים חזרה (נוצר טיול חדש לצד הקיים).');
 }
