@@ -387,8 +387,10 @@ function anchorCard(kind,di,value){
 function dayInfoBanner(d,items){
  let total=0,any=false;const rec=d.segmentRecommendations||{},mins=d.segmentMinutes||{};
  for(let i=0;i<items.length-1;i++){const k=`${items[i].id}__${items[i+1].id}`;const sm=segMinutes(d,k);if(sm&&(rec[k]||sm.manual)){total+=sm.m;any=true}}
+ const visit=(d.places||[]).reduce((a,p)=>a+(p.accessStop?0:(Number(p.visitMinutes)>0?Number(p.visitMinutes):0)),0);
  const tr=String(d.transferNote||'').trim();
- return (tr?`<div class="segment-note transfer-note">🧳 יום מעבר: ${esc(tr)}</div>`:'')+(any?`<div class="segment-note eta-note">⏱ זמן מעבר ביום: ≈ ${fmtMinutes(total)} (הערכה גסה, מקטעים שעודכנו ידנית מסומנים ב-✎)</div>`:'')+(any&&total>480?`<div class="segment-note eta-warn">⚠️ יום עמוס מדי בנסיעות (מעל 8 שעות). כדאי להקל על היום או לפצל אותו.</div>`:'');
+ const dayTotal=total+visit;
+ return (tr?`<div class="segment-note transfer-note">🧳 יום מעבר: ${esc(tr)}</div>`:'')+(any?`<div class="segment-note eta-note">⏱ זמן מעבר ביום: ≈ ${fmtMinutes(total)} (הערכה גסה, מקטעים שעודכנו ידנית מסומנים ב-✎)</div>`:'')+(visit>0?`<div class="segment-note eta-note">🕒 זמן ביקורים משוער: ${fmtMinutes(visit)}${any?` · סה"כ ביום (נסיעות + ביקורים): ≈ ${fmtMinutes(dayTotal)}`:''}</div>`:'')+(dayTotal>660?`<div class="segment-note eta-warn">⚠️ יום עמוס: נסיעות וביקורים יחד מעל 11 שעות. כדאי להוריד מקום או לפצל.</div>`:'')+(any&&total>480?`<div class="segment-note eta-warn">⚠️ יום עמוס מדי בנסיעות (מעל 8 שעות). כדאי להקל על היום או לפצל אותו.</div>`:'');
 }
 function renderDayItinerary(d,di){
  const places=d.places||[];const items=dayItems(d);
@@ -400,34 +402,88 @@ function renderDayItinerary(d,di){
  return html+anchorCard('end',di,d.endAnchor);
 }
 // פירוק מקטע טיסה: שדה המראה (עם טרמינל), שדה נחיתה, ונסיעות מהמקום לשדה וממנו אל היעד
-async function splitFlight(di,si,btn){
- readInputs();const day=draftDays[di];if(!day)return;const items=dayItems(day);const a=items[si],b=items[si+1];if(!a||!b)return;
+// מחזיר 'split' (פורק), 'driving' (אין צורך בטיסה) או 'skip' (אין מה לפרק)
+async function splitFlightCore(day,si){
+ const items=dayItems(day);const a=items[si],b=items[si+1];if(!a||!b)return 'skip';
  const pls=day.places||[];const aPl=pls.find(p=>p.id===a.id),bPl=pls.find(p=>p.id===b.id);
  const needStart=!(aPl&&aPl.accessStop==='airport'&&aPl.accessRole==='start'),needEnd=!(bPl&&bPl.accessStop==='airport'&&bPl.accessRole==='end');
- if(!needStart&&!needEnd)return;
+ if(!needStart&&!needEnd)return 'skip';
+ const from=aPl&&aPl.accessStop==='airport'?(aPl.searchText||aPl.name):(a.short||a.label),to=bPl&&bPl.accessStop==='airport'?(bPl.searchText||bPl.name):(b.short||b.label);
+ const prompt=`אתה מתכנן טיסות. נוסעים מ-"${from}" אל "${to}".${needStart?'':' שדה ההמראה כבר ידוע, ואין צורך להחזיר אותו.'}${needEnd?'':' שדה הנחיתה כבר ידוע, ואין צורך להחזיר אותו.'}\nבחר את שדה התעופה המסחרי המתאים ביותר להמראה ולנחיתה (עם טרמינל אם ידוע, בעיקר בשדות גדולים). החזר JSON בלבד: {"feasible":true,"fromAirport":"English airport name, Terminal N","toAirport":"English airport name, Terminal N","fromKm":מרחק בק"מ מנקודת היציאה לשדה ההמראה,"toKm":מרחק בק"מ משדה הנחיתה ליעד,"flightKm":מרחק הטיסה בק"מ בין השדות,"fromRoad":"city|intercity","toRoad":"city|intercity"}. אם אין צורך בטיסה (המרחק קטן מ-250 ק"מ או שאפשר להגיע ברכב) החזר {"feasible":false}. זו המלצה מידע כללי בלבד, ללא נתוני זמן אמת.`;
+ const ob=parseGeminiJson(await gemini(prompt));
+ day.segmentRecommendations=day.segmentRecommendations||{};day.segmentMinutes=day.segmentMinutes||{};day.segmentUserModes=day.segmentUserModes||{};
+ const oldKey=`${a.id}__${b.id}`;
+ if(ob.feasible===false){day.segmentRecommendations[oldKey]='driving';delete day.segmentUserModes[oldKey];delete day.segmentMinutes[oldKey];return 'driving'}
+ const fa=needStart?String(ob.fromAirport||'').trim():'',ta=needEnd?String(ob.toAirport||'').trim():'';
+ if((needStart&&!fa)||(needEnd&&!ta))throw new Error('Gemini לא החזיר שדה תעופה. נסה שוב.');
+ const ins=[];if(needStart)ins.push(accessStopPlace('airport',fa,'start',b.short||b.label,''));if(needEnd)ins.push(accessStopPlace('airport',ta,'end',b.short||b.label,''));
+ day.places.splice(si,0,...ins); // מיד אחרי a (או בתחילת היום כש-a הוא העוגן)
+ delete day.segmentRecommendations[oldKey];delete day.segmentMinutes[oldKey];delete day.segmentUserModes[oldKey];
+ const first=ins[0],last=ins[ins.length-1];const legs=[];
+ if(needStart){day.segmentRecommendations[`${a.id}__${first.id}`]='driving';legs.push([`${a.id}__${first.id}`,Number(ob.fromKm),ob.fromRoad])}
+ if(needEnd){day.segmentRecommendations[`${last.id}__${b.id}`]='driving';legs.push([`${last.id}__${b.id}`,Number(ob.toKm),ob.toRoad])}
+ forceAccessModes(day,day.segmentRecommendations,day.segmentMinutes);
+ legs.forEach(([k,km,road])=>{if(km>0){const m=extractMinutes({km:[km],road:[road==='intercity'?'intercity':'city']},1,['driving']);if(m&&m[0])day.segmentMinutes[k]=m[0]}});
+ const fk=Number(ob.flightKm);if(fk>=250){const fkey=`${needStart?first.id:a.id}__${needEnd?last.id:b.id}`;day.segmentMinutes[fkey]=Math.round((fk/800*60+30)/5)*5} // זמן טיסה בין השדות, בלי הגעה וביקורת
+ return 'split';
+}
+// כל מקטעי הטיסה של יום שחסרים בהם שדות תעופה (גם במהלך בנייה אוטומטית)
+function flightSegmentsNeedingSplit(day){
+ const items=dayItems(day),pls=day.places||[],out=[];
+ for(let si=0;si<items.length-1;si++){
+  const a=items[si],b=items[si+1];if((day.segmentRecommendations||{})[`${a.id}__${b.id}`]!=='flight')continue;
+  const aPl=pls.find(p=>p.id===a.id),bPl=pls.find(p=>p.id===b.id);
+  if(!(aPl&&aPl.accessStop==='airport'&&aPl.accessRole==='start'&&bPl&&bPl.accessStop==='airport'&&bPl.accessRole==='end'))out.push(si);
+ }
+ return out;
+}
+async function autoSplitFlights(day,tag){
+ let n=0;
+ for(let guard=0;guard<6;guard++){
+  const todo=flightSegmentsNeedingSplit(day);if(!todo.length)break;
+  const r=await splitFlightCore(day,todo[0]);
+  if(r==='split')n++;else if(r==='skip')break;
+ }
+ return n;
+}
+async function splitFlight(di,si,btn){
+ readInputs();const day=draftDays[di];if(!day)return;
  if(btn){btn.disabled=true;btn.textContent='Gemini בוחר שדות תעופה…'}
  try{
-  const from=aPl&&aPl.accessStop==='airport'?(aPl.searchText||aPl.name):(a.short||a.label),to=bPl&&bPl.accessStop==='airport'?(bPl.searchText||bPl.name):(b.short||b.label);
-  const prompt=`אתה מתכנן טיסות. נוסעים מ-"${from}" אל "${to}".${needStart?'':' שדה ההמראה כבר ידוע, ואין צורך להחזיר אותו.'}${needEnd?'':' שדה הנחיתה כבר ידוע, ואין צורך להחזיר אותו.'}\nבחר את שדה התעופה המסחרי המתאים ביותר להמראה ולנחיתה (עם טרמינל אם ידוע, בעיקר בשדות גדולים). החזר JSON בלבד: {"feasible":true,"fromAirport":"English airport name, Terminal N","toAirport":"English airport name, Terminal N","fromKm":מרחק בק"מ מנקודת היציאה לשדה ההמראה,"toKm":מרחק בק"מ משדה הנחיתה ליעד,"flightKm":מרחק הטיסה בק"מ בין השדות,"fromRoad":"city|intercity","toRoad":"city|intercity"}. אם אין צורך בטיסה (המרחק קטן מ-250 ק"מ או שאפשר להגיע ברכב) החזר {"feasible":false}. זו המלצה מידע כללי בלבד, ללא נתוני זמן אמת.`;
-  const ob=parseGeminiJson(await gemini(prompt));
-  if(ob.feasible===false){day.segmentRecommendations=day.segmentRecommendations||{};day.segmentRecommendations[`${a.id}__${b.id}`]='driving';day.segmentUserModes=day.segmentUserModes||{};delete day.segmentUserModes[`${a.id}__${b.id}`];if(day.segmentMinutes)delete day.segmentMinutes[`${a.id}__${b.id}`];renderDays();scheduleAutoSave(0);toast('Gemini: אין צורך בטיסה, המקטע הוחלף בנסיעה ברכב');return}
-  const fa=needStart?String(ob.fromAirport||'').trim():'',ta=needEnd?String(ob.toAirport||'').trim():'';
-  if((needStart&&!fa)||(needEnd&&!ta))throw new Error('Gemini לא החזיר שדה תעופה. נסה שוב.');
-  const ins=[];if(needStart)ins.push(accessStopPlace('airport',fa,'start',b.short||b.label,''));if(needEnd)ins.push(accessStopPlace('airport',ta,'end',b.short||b.label,''));
-  const at=si; // מיקום ברשימת המקומות: מיד אחרי a (או בתחילת היום כש-a הוא העוגן)
-  day.places.splice(at,0,...ins);
-  day.segmentRecommendations=day.segmentRecommendations||{};day.segmentMinutes=day.segmentMinutes||{};day.segmentUserModes=day.segmentUserModes||{};
-  const oldKey=`${a.id}__${b.id}`;delete day.segmentRecommendations[oldKey];delete day.segmentMinutes[oldKey];delete day.segmentUserModes[oldKey];
-  const first=ins[0],last=ins[ins.length-1];
-  const legs=[];
-  if(needStart){day.segmentRecommendations[`${a.id}__${first.id}`]='driving';legs.push([`${a.id}__${first.id}`,Number(ob.fromKm),ob.fromRoad])}
-  if(needEnd){day.segmentRecommendations[`${last.id}__${b.id}`]='driving';legs.push([`${last.id}__${b.id}`,Number(ob.toKm),ob.toRoad])}
-  forceAccessModes(day,day.segmentRecommendations,day.segmentMinutes);
-  legs.forEach(([k,km,road])=>{if(km>0){const m=extractMinutes({km:[km],road:[road==='intercity'?'intercity':'city']},1,['driving']);if(m&&m[0])day.segmentMinutes[k]=m[0]}});
-  const fk=Number(ob.flightKm);if(fk>=250){const fkey=`${needStart?first.id:a.id}__${needEnd?last.id:b.id}`;day.segmentMinutes[fkey]=Math.round((fk/800*60+30)/5)*5} // זמן טיסה בין השדות, בלי הגעה וביקורת
-  renderDays();scheduleAutoSave(0);toast('המקטע פורק לטיסה עם שדות תעופה ונסיעות אליהם. בדוק את השדות והטרמינלים');
+  const r=await splitFlightCore(day,si);
+  renderDays();scheduleAutoSave(0);
+  toast(r==='split'?'המקטע פורק לטיסה עם שדות תעופה ונסיעות אליהם. בדוק את השדות והטרמינלים':r==='driving'?'Gemini: אין צורך בטיסה, המקטע הוחלף בנסיעה ברכב':'אין מה לפרק במקטע הזה');
  }catch(err){toast(err.message||'לא ניתן לפרק את הטיסה כרגע')}
  finally{if(btn){btn.disabled=false;btn.textContent='✈️ פרק לטיסה: שדה המראה, שדה נחיתה ונסיעות אליהם'}}
+}
+// הערכת זמן ביקור לכל מקום שאין לו (Gemini): קריאה אחת ליום, לא נוגע במקומות שכבר יש להם זמן
+async function estimateVisits(){
+ const go=$('aiVisitGo');readInputs();go.disabled=true;let filled=0,failed=0;
+ try{
+  for(let i=0;i<draftDays.length;i++){
+   const day=draftDays[i];const list=(day.places||[]).filter(p=>!p.accessStop&&!(Number(p.visitMinutes)>0)&&(p.name||p.searchText));
+   if(!list.length)continue;
+   go.textContent=`⏱ מעריך זמני ביקור… יום ${i+1}`;
+   try{
+    const info=list.map((p,k)=>({"מספר":k+1,name:p.name||p.searchText,town:p.town||'',notes:String(p.notes||'').slice(0,120)}));
+    const out=extractJson(await geminiPaced(`אתה מדריך טיולים מנוסה. עבור כל מקום קבע זמן ביקור ריאלי בדקות (כולל כניסה, תור וחניה), למטייל משפחתי רגיל.\n${JSON.stringify(info)}\nהחזר JSON בלבד: {"minutes":[מספר דקות לכל מקום, לפי הסדר]} עם בדיוק ${list.length} מספרים. זו הערכה כללית.`,{maxTokens:1024,temperature:0.2}));
+    (out.minutes||[]).forEach((m,k)=>{if(visitOk(m)&&list[k]){list[k].visitMinutes=Math.round(Number(m));filled++}});
+   }catch{failed++}
+  }
+ }finally{go.disabled=false;go.textContent='⏱ הערך זמני ביקור לכל הטיול (Gemini)'}
+ renderDays();scheduleAutoSave(0);toast(filled||failed?`הוערכו זמני ביקור ל-${filled} מקומות${failed?`, ${failed} ימים נכשלו`:''}. אפשר לתקן ידנית בכל כרטיס`:'לכל המקומות כבר יש זמן ביקור');
+}
+async function splitAllFlights(){
+ const go=$('aiSplitFlightsGo');readInputs();go.disabled=true;let total=0,failed=0;
+ try{
+  for(let i=0;i<draftDays.length;i++){
+   if(!flightSegmentsNeedingSplit(draftDays[i]).length)continue;
+   go.textContent=`✈️ מפרק טיסות ביום ${i+1}…`;
+   try{total+=await autoSplitFlights(draftDays[i])}catch(e){failed++}
+   renderDays();scheduleAutoSave(0);
+  }
+ }finally{go.disabled=false;go.textContent='✈️ פרק את כל מקטעי הטיסה (שדות תעופה ונסיעות)'}
+ toast(total||failed?`פורקו ${total} מקטעי טיסה${failed?`, ${failed} ימים נכשלו (אפשר לנסות ביום עצמו)`:''}`:'אין מקטעי טיסה שצריך לפרק');
 }
 async function recommendModes(di,quiet){
  readInputs();const day=draftDays[di];if(!day)return false;
@@ -676,8 +732,8 @@ async function fetchPlacePhotos(p){
 function photosHtml(p,di,pi){
  if(p.accessStop)return '';
  const ph=Array.isArray(p.photos)?p.photos:[];
- const strip=ph.length?`<div class="place-photos">${ph.map((x,i)=>`<figure><a href="${esc(x.page||x.url)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(x.url)}" alt="${esc(x.title)}" onerror="this.closest('figure').classList.add('broken')"></a><figcaption>${esc(String(x.title).slice(0,45))}</figcaption><button type="button" class="photo-x" data-photo-del="${di}-${pi}-${i}" aria-label="הסר תמונה">✕</button></figure>`).join('')}</div><small class="photo-credit">תמונות: ויקיפדיה / ויקימדיה Commons, לפי שם המקום. בדוק שהן מתאימות, ואפשר להסיר.</small>`:'';
- return `${strip}<div class="photo-actions"><button type="button" class="secondary small" data-photo-find="${di}-${pi}">🖼 ${ph.length?'חפש תמונות אחרות':'הוסף תמונות מויקימדיה'}</button></div>`;
+ const strip=ph.length?`<div class="place-photos">${ph.map((x,i)=>`<figure class="${x.manual?'manual':''}"><a href="${esc(x.page||x.url)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(x.url)}" alt="${esc(x.title)}" onerror="${x.manual?"this.hidden=true;this.closest('figure').querySelector('.photo-fail').hidden=false":"this.closest('figure').classList.add('broken')"}"></a><div class="photo-fail" hidden>התמונה לא נטענה. הקישור עשוי לפוג או להיחסם.</div><figcaption>${esc(String(x.title).slice(0,45))}</figcaption><button type="button" class="photo-x" data-photo-del="${di}-${pi}-${i}" aria-label="הסר תמונה">✕</button></figure>`).join('')}</div><small class="photo-credit">תמונות: ויקיפדיה / ויקימדיה Commons, לפי שם המקום. בדוק שהן מתאימות, ואפשר להסיר.</small>`:'';
+ return `${strip}<div class="photo-actions"><div class="photo-add"><input type="url" class="photo-url" placeholder="הדבק קישור לתמונה (למשל מגוגל מפות)" dir="ltr"><input type="text" class="photo-cap" placeholder="כיתוב, למשל: הכניסה למבנה"><button type="button" class="secondary small" data-photo-add="${di}-${pi}">➕ הוסף תמונה</button></div><button type="button" class="secondary small" data-photo-find="${di}-${pi}">🖼 ${ph.length?'חפש תמונות אחרות':'הוסף תמונות מויקימדיה'}</button></div>`;
 }
 async function addPhotosToTrip(){
  const go=$('aiPhotosGo');readInputs();
@@ -694,7 +750,7 @@ function renderPlace(p,di,pi){
  const warns=placeWarnings(p,draftDays[di]);
  return `<article class="place ${open?'expanded':'collapsed'} ${p.accessStop?'access-stop':''}" data-place="${di}-${pi}">
   <div class="place-collapsed-head">
-   <button type="button" class="place-title" data-toggle-place="${di}-${pi}" aria-expanded="${open}" ${warns.length?`title="${esc(warns.join('. '))}"`:''}>${esc(title)}${(p.attachments||[]).length?` · 📎 ${p.attachments.length}`:''}${((!String(p.address||'').trim()&&(p.name||p.searchText)&&!p.accessStop)||warns.length)?' · ⚠️':''}</button>
+   <button type="button" class="place-title" data-toggle-place="${di}-${pi}" aria-expanded="${open}" ${warns.length?`title="${esc(warns.join('. '))}"`:''}>${esc(title)}${Number(p.visitMinutes)>0?` · ⏱ ${fmtVisit(p.visitMinutes)}`:''}${(p.attachments||[]).length?` · 📎 ${p.attachments.length}`:''}${((!String(p.address||'').trim()&&(p.name||p.searchText)&&!p.accessStop)||warns.length)?' · ⚠️':''}</button>
    <div class="place-order-actions">
     <button type="button" class="secondary" data-move-up="${di}-${pi}" aria-label="הזז למעלה" title="הזז למעלה" ${pi===0?'disabled':''}>↑</button>
     <button type="button" class="secondary" data-move-down="${di}-${pi}" aria-label="הזז למטה" title="הזז למטה" ${pi===(draftDays[di].places.length-1)?'disabled':''}>↓</button>
@@ -724,6 +780,7 @@ function renderPlace(p,di,pi){
     ${warns.length?`<div class="place-warn">⚠️ ${warns.map(esc).join('<br>⚠️ ')}<br><button type="button" class="secondary small" data-verify-place="${di}-${pi}">✔ אימתתי את המיקום, הסר אזהרה</button></div>`:''}
     <label>נקודת גישה (מזח, חניה, תצפית, תחנת רכבל), אם המקום עצמו אינו נקודה במפה<input data-place-field="accessName" data-day="${di}" data-place-index="${pi}" value="${esc(p.accessName||'')}" placeholder="למשל Sapa Cable Car Station"></label>
     <div class="coords-row"><button type="button" class="secondary small" data-paste-coords="${di}-${pi}">📍 הדבק קישור או קואורדינטות ממפות</button>${p.coords?`<small>${p.coords.src==='paste'?'מיקום מדויק שהודבק':'קואורדינטות משוערות (AI)'}: ${p.coords.lat}, ${p.coords.lng}</small>${p.coords.src==='paste'?`<button type="button" class="secondary small" data-clear-coords="${di}-${pi}">נקה</button>`:''}`:''}</div>
+    ${p.accessStop?'':`<label>זמן ביקור משוער (דקות)<input type="number" min="0" step="5" inputmode="numeric" data-place-field="visitMinutes" data-day="${di}" data-place-index="${pi}" value="${esc(p.visitMinutes||'')}" placeholder="למשל 90"></label>`}
     <label>הערות אישיות לטיול<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2">${esc(p.notes)}</textarea></label>
     <div class="ai-question"><label>שאלה על המקום<div class="search-input-row"><input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב או אמור שאלה"><button type="button" class="mic-button secondary" data-voice-question="${di}-${pi}" aria-label="הכתבת שאלה" title="הכתבת שאלה">🎙️</button></div></label><span class="voice-status" id="questionVoiceStatus${di}-${pi}" aria-live="polite"></span><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
     <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?esc(p.aiAnswer):''}</div>
@@ -777,7 +834,7 @@ function scheduleAutoSave(delay=700){
  autoSaveTimer=setTimeout(()=>{autoSaveTimer=null;persistDraft(false)},delay);
 }
 function save(){if(autoSaveTimer){clearTimeout(autoSaveTimer);autoSaveTimer=null}persistDraft(true);render()}
-function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.attachments=linksOnly(copy.attachments);copy.days=(copy.days||[]).map(d=>({...d,attachments:linksOnly(d.attachments),places:(d.places||[]).map(p=>{delete p.expanded;delete p.photos;p.attachments=linksOnly(p.attachments);return p})}));return copy}
+function tripForTransfer(t){const copy=clone(t);delete copy.places;copy.attachments=linksOnly(copy.attachments);copy.days=(copy.days||[]).map(d=>({...d,attachments:linksOnly(d.attachments),places:(d.places||[]).map(p=>{delete p.expanded;if(p.photos){p.photos=p.photos.filter(x=>x.manual);if(!p.photos.length)delete p.photos}p.attachments=linksOnly(p.attachments);return p})}));return copy}
 async function compressToBase64Url(text){
  if(!('CompressionStream'in window))return null;
  const stream=new Blob([new TextEncoder().encode(text)]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -876,7 +933,10 @@ p{white-space:pre-wrap}
 ${notes}
 ${tripLinks}
 <p><a class="share" href="${esc(href)}" target="_blank" rel="noopener">פתח / ייבא את הטיול באפליקציה</a></p>
-<details class="fallback"><summary>הכפתור לא נפתח? (למשל באייפון)</summary>
+<details class="fallback" open><summary>הכפתור לא נפתח? (למשל מתוך WhatsApp)</summary>
+<p><strong>הכי פשוט:</strong> בתוך WhatsApp או בצפייה בקובץ, בחר „⋮ / שתף / פתח באמצעות” ← Chrome או Safari, וגם הכפתור שלמעלה יעבוד. אפשר לנסות גם:</p>
+<p><a class="share" style="display:inline-block;margin:2px" href="intent://${esc(href.replace(/^https?:\/\//,''))}#Intent;scheme=https;package=com.android.chrome;end">פתח ב-Chrome (אנדרואיד)</a> <a class="share" style="display:inline-block;margin:2px" href="googlechromes://${esc(href.replace(/^https?:\/\//,''))}">פתח ב-Chrome (אייפון)</a></p>
+<p class="muted">שני הכפתורים האלה ניסיוניים ולא תמיד עובדים בתוך WhatsApp. אם לא, ההעתקה למטה תמיד עובדת.</p>
 <p>1. לחץ לחיצה ארוכה בתיבה, בחר „בחר הכול” ו„העתק”.<br>2. פתח את Safari או Chrome, הדבק בשורת הכתובת ופתח.</p>
 <textarea readonly rows="3" dir="ltr" onfocus="this.select()" style="width:100%;font-size:14px">${esc(href)}</textarea>
 <p><button type="button" class="share" style="border:0;font-size:1em;cursor:pointer" onclick="var t=this.parentNode.previousElementSibling,m=this.nextElementSibling;t.focus();t.select();t.setSelectionRange(0,t.value.length);var ok=false;try{ok=document.execCommand('copy')}catch(e){}if(!ok&&navigator.clipboard){navigator.clipboard.writeText(t.value);ok=true}m.textContent=ok?'הקישור הועתק ✓':'לא הצלחתי להעתיק – העתק ידנית מהתיבה';">📋 העתק קישור</button> <span class="muted"></span></p>
@@ -1221,8 +1281,10 @@ function composeName(x){
  if(FOREIGN_RE.test(he)&&en&&!FOREIGN_RE.test(en))he=en; // שם עברי משובש: משתמשים רק באנגלית
  return en&&en.toLowerCase()!==he.toLowerCase()&&!he.includes(en)?`${he} (${en})`:he;
 }
+const visitOk=v=>{const n=Number(v);return n>=10&&n<=720};
+const fmtVisit=m=>{m=Math.round(Number(m));if(!(m>0))return '';return m<60?`${m} ד'`:`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')} ש'`};
 function cleanAiDay(d,max){
- const places=(Array.isArray(d.places)?d.places:[]).filter(x=>x&&String(x.name||'').trim()&&!AIRPORT_RE.test(`${x.name} ${x.nameEn||''}`)).slice(0,max).map(x=>normalizePlace({name:composeName(x),town:String(x.town||'').trim(),notes:cleanNote(x.notes),searchText:String(x.name).trim(),detailsVisible:true,coords:parseCoords(x.lat,x.lng,'ai'),accessHint:String(x.access||'').trim()}));
+ const places=(Array.isArray(d.places)?d.places:[]).filter(x=>x&&String(x.name||'').trim()&&!AIRPORT_RE.test(`${x.name} ${x.nameEn||''}`)).slice(0,max).map(x=>normalizePlace({name:composeName(x),town:String(x.town||'').trim(),notes:cleanNote(x.notes),searchText:String(x.name).trim(),detailsVisible:true,coords:parseCoords(x.lat,x.lng,'ai'),accessHint:String(x.access||'').trim(),...(visitOk(x.visitMin)?{visitMinutes:Math.round(Number(x.visitMin))}:{})}));
  const sleepAt=String(d.sleepAt||d.anchor||'').trim();
  const placesA=applyAccessHints(places);
  const startFrom=String(d.startFrom||'').trim();
@@ -1264,7 +1326,7 @@ async function requestAiDays({dest,prefs,total,from,to,min,max,used,lastSleep,pr
 שמות: בשדה name כתוב שם בעברית רק אם יש שם עברי מקובל או שאתה בטוח בתעתיק; אחרת כתוב בו את השם באנגלית. בשדה nameEn תמיד השם המלא באנגלית או בשפה המקומית (לא קיצור או קוד, למשל "Noi Bai International Airport" ולא "HAN").
 אם המטייל ציין מלון או מקום לינה ספציפי, השתמש בשמו המדויק ב-startFrom/sleepAt. נקודות ההתחלה והסיום, שדה התעופה והמלון הם עוגנים ואסור שיופיעו ברשימת places.
 אם המטייל ביקש נקודת התחלה או סיום מיוחדת (למשל שדה תעופה ביום הראשון או האחרון), ציין אותה: ביום הראשון ב-startFrom, וביום האחרון בשדה endAt (למשל "שדה התעופה בפאפוס"). בשאר הימים השאר endAt ריק.
-החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","transfer":"","places":[{"name":"שם היעד בעברית","nameEn":"השם הרשמי באנגלית או בשפה המקומית (לצורך חיפוש באינטרנט)","town":"אזור, מחוז ומדינה באנגלית, למשל Ha Long Bay, Quang Ninh, Vietnam","notes":"משפט קצר: למה כדאי ומה לעשות שם","lat":0.0,"lng":0.0,"access":""}]}]}
+החזר JSON בלבד, ללא Markdown, בדיוק במבנה: {"days":[{"startFrom":"עיר או אזור","sleepAt":"עיר או אזור","endAt":"","transfer":"","places":[{"name":"שם היעד בעברית","nameEn":"השם הרשמי באנגלית או בשפה המקומית (לצורך חיפוש באינטרנט)","town":"אזור, מחוז ומדינה באנגלית, למשל Ha Long Bay, Quang Ninh, Vietnam","notes":"משפט קצר: למה כדאי ומה לעשות שם","visitMin":90,"lat":0.0,"lng":0.0,"access":""}]}]}
 החזר בדיוק ${count} ימים. השתמש בשמות של מקומות אמיתיים ומוכרים בלבד, בעברית. אל תמציא מקומות או כתובות.`;
  let lastErr;
  for(let attempt=0;attempt<2;attempt++){
@@ -1370,6 +1432,11 @@ async function arrangeDays(days,opts,status){
    if((x.wantOrder&&!x.order)||(x.wantModes&&!x.modes)){r.failedDays++;r.reason=x.reason||t.reason||r.reason}
   }catch(err){r.error=String(err.message).slice(0,80);return r}
  }
+ if(opts.transport&&!r.error){for(let i=0;i<days.length;i++){ // טיסה שנבחרה כאמצעי: פירוק אוטומטי לשדות תעופה ונסיעות
+  if(!flightSegmentsNeedingSplit(days[i]).length)continue;
+  status.textContent=`מפרק מקטעי טיסה ליום ${i+1}…`;
+  try{if(await autoSplitFlights(days[i]))refreshIfVisible(days[i])}catch{}
+ }}
  return r;
 }
 let aiBarTimer=null;
@@ -1576,7 +1643,7 @@ ${L.join('\n')}
 ## איך לעבוד
 1. אם חסר פרט שבלעדיו אי אפשר לתכנן (למשל מספר הימים או היעד), שאל לכל היותר 3 שאלות קצרות. אחרת התחל לתכנן בלי לשאול.
 2. השתמש בחיפוש ברשת (אם זמין לך) כדי לוודא נקודות קריטיות: מזחים ונקודות יציאה לשייט, תחנות רכבל, שדות תעופה וטרמינלים, שעות פעילות, היתרים ודרישות כניסה, ומצב הדרכים והעונה. מה שלא הצלחת לאמת סמן במפורש בהערות של המקום עם "⚠️ לא אומת".
-3. תכנן לפי תקציב זמן ולא לפי מספר יעדים. לכל יום חשב שעות נסיעה, משך ביקור בכל אתר, ארוחות ומנוחה. אל תחרוג ממקסימום שעות הנסיעה שציינתי. ביום מעבר ארוך השאר יעד אחד או שניים, ואל תמלא ימים ביעדים רק כדי להגיע למספר. סמן בהערות מה חובה ומה אופציונלי במילים "★ חובה" או "אופציונלי" (בלי ⚠️).
+3. תכנן לפי תקציב זמן ולא לפי מספר יעדים. לכל יום חשב שעות נסיעה, משך ביקור בכל אתר, ארוחות ומנוחה. אל תחרוג ממקסימום שעות הנסיעה שציינתי. לכל מקום (חוץ מתחנות מזח, רכבל ושדה תעופה) כתוב בשדה visitMinutes את זמן הביקור המשוער בדקות, כולל כניסה, תור וחניה (מספר בלבד), והסכום ביום עם זמני הנסיעה צריך להיות ריאלי, עד כ-10 שעות. ביום מעבר ארוך השאר יעד אחד או שניים, ואל תמלא ימים ביעדים רק כדי להגיע למספר. סמן בהערות מה חובה ומה אופציונלי במילים "★ חובה" או "אופציונלי" (בלי ⚠️).
 4. סדר את הימים בהיגיון גיאוגרפי, בלי חזרות הלוך ושוב. הלינה בלילה נקבעת בעוגן של סוף היום ושל תחילת היום הבא. אם ציינתי מקומות לינה, השתמש בשמם המדויק כעוגנים וכבד את מספר הלילות. אם ציינתי נקודת התחלה או סיום, הם העוגן הראשון והאחרון. כשהיום מתחיל או מסתיים בטיסה, אל תשים את שדה התעופה גם כעוגן וגם כתחנת ✈️ (נוצר מקטע באורך אפס): העוגן הוא המקום שממנו יוצאים לשדה או אליו מגיעים ממנו (מלון, עיר או כתובת הבית), ותחנת הטיסה היא פריט ברשימת המקומות. אם אין מקום כזה השאר את העוגן ריק.
 5. אל תכלול מסעדות ובתי קפה אלא אם ביקשתי, ואל תמציא עסקים, מלונות או כתובות. אם אינך בטוח במקום, אל תכלול אותו.
 6. ליעדים שאין להם נקודה אחת במפות (נהר, אגם, מפרץ, עמק, מעבר הרים, הר, כפר) קבע נקודת גישה אמיתית וקיימת (מזח, חניה, תצפית, כניסה, תחנת רכבל) וכתוב אותה בשדה address ובהערות.
@@ -1608,6 +1675,7 @@ ${L.join('\n')}
       "town":"Area, Province, Country",
       "address":"כתובת או אזור באנגלית, או נקודת הגישה",
       "notes":"1–2 משפטים בעברית: למה כדאי, מה לעשות, משך ביקור, וקושי בגישה אם יש",
+      "visitMinutes":90,
       "website":"כתובת אתר רשמי אם ידועה, אחרת ריק",
       "detailsVisible":true
      }
@@ -1903,6 +1971,8 @@ sleepAt הוא עיר או אזור הלינה, בפורמט "שם בעברית 
 $('aiReorgGo').addEventListener('click',()=>reorganizeTrip());
 $('aiTransportGo').addEventListener('click',recommendAllTransport);
 $('aiPhotosGo').addEventListener('click',addPhotosToTrip);
+$('aiSplitFlightsGo').addEventListener('click',splitAllFlights);
+$('aiVisitGo').addEventListener('click',estimateVisits);
 // בטיול שיובא מקובץ (כנראה נבנה עם Claude): אישור לפני כל כלי Gemini, כדי שלא יידרס תכנון בלחיצה שגויה
 $('aiAppTools').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b||b.id==='aiUndoReorg'||!draftTripObj.fromFile)return;
@@ -2159,7 +2229,9 @@ $('days').addEventListener('click',e=>{
   renderDays();scheduleAutoSave(0);toast('נבחר אמצעי אחר. אפשר להזין זמן נסיעה עם ✎');return;
  }
  const phFind=e.target.closest('[data-photo-find]');
- if(phFind){const [d,pp]=phFind.dataset.photoFind.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(!pl)return;phFind.disabled=true;phFind.textContent='מחפש תמונות…';const had=(pl.photos||[]).map(x=>x.url);fetchPlacePhotos(pl).then(ph=>{const fresh=ph.filter(x=>!had.includes(x.url));if(!ph.length){toast('לא נמצאו תמונות למקום הזה')}else{pl.photos=fresh.length?fresh:ph;scheduleAutoSave(0)}renderDays()}).catch(()=>{toast('לא ניתן להביא תמונות כרגע (אין חיבור?)');renderDays()});return}
+ if(phFind){const [d,pp]=phFind.dataset.photoFind.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(!pl)return;phFind.disabled=true;phFind.textContent='מחפש תמונות…';const had=(pl.photos||[]).filter(x=>!x.manual).map(x=>x.url);fetchPlacePhotos(pl).then(ph=>{const fresh=ph.filter(x=>!had.includes(x.url));if(!ph.length){toast('לא נמצאו תמונות למקום הזה')}else{pl.photos=[...(pl.photos||[]).filter(x=>x.manual),...(fresh.length?fresh:ph)];scheduleAutoSave(0)}renderDays()}).catch(()=>{toast('לא ניתן להביא תמונות כרגע (אין חיבור?)');renderDays()});return}
+ const phAdd=e.target.closest('[data-photo-add]');
+ if(phAdd){const [d,pp]=phAdd.dataset.photoAdd.split('-').map(Number);const box=phAdd.closest('.photo-add');const url=safeHttp(box.querySelector('.photo-url').value.trim());const cap=box.querySelector('.photo-cap').value.trim();if(!url){toast('הדבק קישור תקין לתמונה (https://…)');return}readInputs();const pl=draftDays[d]?.places[pp];if(!pl)return;pl.photos=[{url,title:cap||'תמונה שלי',page:url,manual:true},...(pl.photos||[])];renderDays();scheduleAutoSave(0);return}
  const phDel=e.target.closest('[data-photo-del]');
  if(phDel){const [d,pp,i]=phDel.dataset.photoDel.split('-').map(Number);readInputs();const pl=draftDays[d]?.places[pp];if(pl&&pl.photos){pl.photos.splice(i,1);renderDays();scheduleAutoSave(0)}return}
  const splitBtn=e.target.closest('[data-split-flight]');

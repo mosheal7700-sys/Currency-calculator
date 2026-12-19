@@ -324,3 +324,9 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .photo-x{position:absolute;top:3px;inset-inline-start:3px;border:0;border-radius:50%;width:22px;height:22px;background:#0009;color:#fff;cursor:pointer;line-height:1}
 .photo-credit{display:block;color:#667085;font-size:.72rem;margin-bottom:4px}
 .photo-actions{margin:4px 0}
+
+/* 11.53 */
+.photo-add{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0}
+.photo-add input{flex:1 1 160px;min-width:0}
+.photo-fail{font-size:.75rem;color:#b42318;max-width:150px}
+.place-photos figure.manual.broken{display:block}
