@@ -1736,7 +1736,11 @@ function refreshBriefInfo(){
 // טיול חדש/החלפה: כל הבקשה מגיעה מהטופס. הוספת ימים לטיול קיים: שדות ההוספה בדף
 function syncBuilderMode(){
  const existing=draftDays.some(dayHasContent);const append=existing&&$('aiMode').value!=='replace';
- ['lblDest','lblDays'].forEach(id=>{$(id).hidden=!append});$('lblPrefs').hidden=true;
+ ['lblDest','lblDays'].forEach(id=>{$(id).hidden=!append});
+ $('lblDest').firstChild.textContent=append?'יעד / אזור לימים החדשים':'יעד / תיאור הטיול';
+ $('lblDays').firstChild.textContent=append?'כמה ימים להוסיף לטיול?':'מספר ימים';
+ if(append&&!$('aiDays').dataset.touched){$('aiDays').value=1;$('aiDays').addEventListener('input',()=>{$('aiDays').dataset.touched='1'},{once:true})}
+ $('aiBuildGo').textContent=append?'➕ הוסף ימים לטיול':'✨ צור טיול';$('lblPrefs').hidden=true;
  document.querySelector('.ai-points').hidden=true;$('aiFormSummary').hidden=false;$('aiBriefReset').hidden=append;
  refreshBriefInfo();
 }
