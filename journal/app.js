@@ -954,6 +954,22 @@ function tripFileSlug(name,he){
  else s=s.replace(/[א-ת]/g,c=>HE_LAT[c]??'').replace(/[^A-Za-z0-9 _-]/g,' ');
  return s.replace(/\s+/g,' ').trim().slice(0,50).replace(/ /g,'-');
 }
+// שם קובץ באנגלית לשיתוף בוואטסאפ (עברית משתבשת שם): שם הטיול אם הוא כבר לטיני, אחרת ערים מהמקומות והעוגנים + מספר ימים
+function englishTripName(t){
+ const name=String(t.name||'');const lat=(name.match(/[A-Za-z]/g)||[]).length,he=(name.match(/[א-ת]/g)||[]).length;
+ if(lat>=4&&lat>he)return tripFileSlug(name,false);
+ const OK=s=>/^[A-Za-z][A-Za-z .'-]{2,30}$/.test(s)&&!/airport|international/i.test(s);
+ const cities=new Map(),countries=new Map();
+ const bump=(m,s)=>{s=String(s||'').replace(/\(.*?\)/g,'').trim();if(OK(s))m.set(s,(m.get(s)||0)+1)};
+ const seen=s=>{const parts=String(s||'').split(',').map(x=>x.trim()).filter(Boolean);if(!parts.length)return;bump(cities,parts[0]);if(parts.length>1)bump(countries,parts[parts.length-1])};
+ (t.days||[]).forEach(d=>{(d.places||[]).filter(p=>!p.accessStop).forEach(p=>seen(p.town));seen(d.anchor);seen(d.endAnchor)});
+ const rank=m=>[...m.entries()].sort((x,y)=>y[1]-x[1]);
+ let cs=rank(countries);const foreign=cs.filter(x=>!/^israel$/i.test(x[0]));if(foreign.length)cs=foreign; // הבית (ישראל) לא נכנס אם יש יעד אחר
+ const countryList=cs.slice(0,2).filter((x,i)=>i===0||x[1]>=2).map(x=>x[0]);
+ const cityList=rank(cities).map(x=>x[0]).filter(c=>!countryList.includes(c)&&!/^israel$/i.test(c)).slice(0,2);
+ const n=(t.days||[]).filter(d=>(d.places||[]).length).length||(t.days||[]).length;
+ return [...countryList,...cityList,n?`${n}-days`:'trip'].map(s=>s.replace(/ /g,'-')).join('-')||'trip';
+}
 function downloadBlob(blob,fileName){
  const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=fileName;a.style.display='none';
  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000);
@@ -970,7 +986,7 @@ async function buildTripFile(t){
   }
   const tripName=String(t.name||'טיול ללא שם');
   const blob=new Blob(['﻿',buildTripHtml(t,shareUrl.href)],{type:'text/html;charset=utf-8'});
-  const latin=tripFileSlug(tripName,true);
+  const latin=englishTripName(t); // שם באנגלית: עברית משתבשת בוואטסאפ
   const fileName=`${latin||'trip'}-${new Date().toISOString().slice(0,10)}.html`; // שם בעברית לפי בקשת המשתמש (אם יתעוות ב-WhatsApp/iOS אפשר לחזור לתעתיק: tripFileSlug(...,false))
   return {blob,fileName,tripName};
  }catch(err){console.error('buildTripFile error:',err);toast('לא ניתן ליצור את קובץ ה-HTML. נסה שוב.');return null}
