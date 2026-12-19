@@ -330,3 +330,6 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 .photo-add input{flex:1 1 160px;min-width:0}
 .photo-fail{font-size:.75rem;color:#b42318;max-width:150px}
 .place-photos figure.manual.broken{display:block}
+
+/* 11.57 */
+.ai-link{color:#1d5795;text-decoration:underline;overflow-wrap:anywhere;word-break:break-word;padding:2px 0;display:inline-block}

@@ -784,7 +784,7 @@ function renderPlace(p,di,pi){
     ${p.accessStop?'':`<label>זמן ביקור משוער (דקות)<input type="number" min="0" step="5" inputmode="numeric" data-place-field="visitMinutes" data-day="${di}" data-place-index="${pi}" value="${esc(p.visitMinutes||'')}" placeholder="למשל 90"></label>`}
     <label>הערות אישיות לטיול<textarea data-place-field="notes" data-day="${di}" data-place-index="${pi}" rows="2">${esc(p.notes)}</textarea></label>
     <div class="ai-question"><label>שאלה על המקום<div class="search-input-row"><input id="aiQuestion${di}-${pi}" data-ai-question="${di}-${pi}" placeholder="כתוב או אמור שאלה"><button type="button" class="mic-button secondary" data-voice-question="${di}-${pi}" aria-label="הכתבת שאלה" title="הכתבת שאלה">🎙️</button></div></label><span class="voice-status" id="questionVoiceStatus${di}-${pi}" aria-live="polite"></span><button type="button" class="secondary small" data-ask-place="${di}-${pi}">שאל את Gemini</button></div>
-    <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?esc(p.aiAnswer):''}</div>
+    <div class="ai-answer" id="aiAnswer${di}-${pi}">${p.aiAnswer?linkify(p.aiAnswer):''}</div>
    </div>`:''}
    ${renderAttachments(p.attachments,`p:${di}:${pi}`,'צילומים ומסמכים')}
    <div class="place-editor-actions"><button type="button" class="remove" data-remove-place="${di}-${pi}">הסר מיקום</button><button type="button" class="primary small" data-close-place="${di}-${pi}">סגור</button></div>
@@ -1172,11 +1172,23 @@ ${JSON.stringify(places)}`;
  }catch(err){toast(err.message||'לא ניתן לסדר את היום כרגע')}
  finally{const b=document.querySelector(`[data-organize-day="${di}"]`);if(b){b.disabled=false;b.textContent='✨ הצע סדר לפי אזורים'}}
 }
+// טקסט עם קישורים לחיצים: קישורי markdown [שם](כתובת) וכתובות http(s) חשופות
+function linkify(text){
+ const re=/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>"')\]]*[^\s<>"').,;:!?\]])/g;
+ let out='',last=0,m;const src=String(text||'');
+ while((m=re.exec(src))){
+  out+=esc(src.slice(last,m.index));
+  const url=safeHttp(m[2]||m[3]),label=m[1]||m[3];
+  out+=url?`<a class="ai-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`:esc(m[0]);
+  last=m.index+m[0].length;
+ }
+ return out+esc(src.slice(last));
+}
 function renderAiAnswer(container, raw, di){
  let obj=null;try{obj=JSON.parse(raw)}catch{}
   const answerText=(!obj||typeof obj!=='object')?String(raw):(obj.answer||String(raw));
  const candidates=Array.isArray(obj?.candidates)?obj.candidates.slice(0,12):[];
- container.innerHTML=`<div class="ai-answer-text">${esc(answerText)}</div><button type="button" class="secondary small" data-speak-answer="${di}">🔊 הקרא תשובה</button>`+
+ container.innerHTML=`<div class="ai-answer-text">${linkify(answerText)}</div><button type="button" class="secondary small" data-speak-answer="${di}">🔊 הקרא תשובה</button>`+
   (candidates.length?`<div class="ai-candidates"><strong>מקומות שאפשר להוסיף לטיול</strong>${candidates.map((c,i)=>`<div class="ai-candidate"><strong>${esc(c.name||'מקום ללא שם')}</strong><p>${esc([c.town,c.description].filter(Boolean).join(' · '))}</p><button type="button" class="secondary small" data-add-ai-candidate="${i}" data-source-day="${di}">＋ הוסף כנקודת עניין</button></div>`).join('')}</div>`:'');
  container.dataset.candidates=JSON.stringify(candidates);
 }
@@ -1469,7 +1481,7 @@ async function buildTripWithAI(){
  const typedDest=fromForm?bv.dest.trim():$('aiDest').value.trim();
  const dest=savedReq?.dest||typedDest;
  const total=Math.round(Number(fromForm?bv.days:$('aiDays').value));
- let min=Math.round(Number($('aiMin').value)),max=Math.round(Number($('aiMax').value));
+ let [min,max]=perDayRange(fromForm?bv:null);
  if(!dest){toast('כתוב יעד או תיאור לטיול');if(!fromForm)$('aiDest').focus();return}
  if(!(total>=1&&total<=30)){toast(fromForm?'הגדר בטופס מספר ימים בין 1 ל-30':'מספר הימים חייב להיות בין 1 ל-30');if(fromForm)openBriefForm('trip');return}
  if(!(min>=1&&max>=1)){toast('הגדר מספר יעדים ליום');return}
@@ -1586,6 +1598,12 @@ async function buildTripWithAI(){
 
 // ===== טופס "בקשה מפורטת לתכנון בשיחה": מייצר טקסט שמדביקים בשיחה עם Claude, והתשובה היא קובץ טיול לייבוא =====
 const BRIEF_KEY='travelJournalBriefV1';
+// יעדים ביום: מהטופס; אם ריק - לפי הקצב; אחרת 4-6
+function perDayRange(bv){
+ const v=bv||tripBrief()||{};let mn=Math.round(Number(v.minPerDay)),mx=Math.round(Number(v.maxPerDay));
+ const pace=String(v.pace||'');const d=/רגוע/.test(pace)?[2,4]:/עמוס/.test(pace)?[5,7]:[4,6];
+ if(!(mn>=1))mn=d[0];if(!(mx>=1))mx=d[1];if(mn>10)mn=10;if(mx>10)mx=10;if(mn>mx)[mn,mx]=[mx,mn];return [mn,mx];
+}
 const BRIEF_FIELDS=[
  {h:'הטיול'},
  {id:'dest',label:'יעד / תיאור הטיול',type:'text',ph:'לדוגמה: וייטנאם – מצפון לדרום, כולל הא ג׳יאנג, שייט והוי אן'},
@@ -1599,6 +1617,8 @@ const BRIEF_FIELDS=[
  {id:'booked',label:'הזמנות קיימות (טיסות, סיורים, מלונות) עם תאריכים',type:'textarea',ph:'לדוגמה: טיסה להאנוי ב-10.3 בשעה 14:00'},
  {h:'סגנון וקצב'},
  {id:'pace',label:'קצב',type:'select',opts:['מאוזן','רגוע (מעט יעדים, הרבה זמן חופשי)','עמוס (מקסימום חוויות)']},
+ {id:'minPerDay',label:'יעדים ביום (מינימום)',type:'number',ph:'4'},
+ {id:'maxPerDay',label:'יעדים ביום (מקסימום)',type:'number',ph:'6'},
  {id:'maxDrive',label:'מקסימום שעות נסיעה ליום',type:'number',ph:'6'},
  {id:'likes',label:'מה אוהבים',type:'textarea',ph:'טבע, כפרים, שווקים, היסטוריה, צילום, אוכל מקומי…'},
  {id:'avoid',label:'ממה להימנע',type:'textarea',ph:'אתרים תיירותיים מדי, ימי נסיעה ארוכים, פעילות מסוכנת…'},
@@ -1630,7 +1650,7 @@ function briefPrompt(v){
  add('נקודת התחלה',v.startPoint);
  if(v.lodgings.length)add('מקומות לינה שכבר נקבעו',v.lodgings.map((x,i)=>`${i+1}) ${x.name}${x.nights?` – ${x.nights} לילות`:''}`).join('; '));
  add('נקודת סיום',v.endPoint);add('הזמנות קיימות',v.booked);
- add('קצב',v.pace);add('מקסימום שעות נסיעה ליום',v.maxDrive);add('מה אוהבים',v.likes);add('ממה להימנע',v.avoid);add('אוכל והגבלות',v.food);
+ add('קצב',v.pace);add('יעדים ביום (מינימום)',v.minPerDay);add('יעדים ביום (מקסימום)',v.maxPerDay);add('מקסימום שעות נסיעה ליום',v.maxDrive);add('מה אוהבים',v.likes);add('ממה להימנע',v.avoid);add('אוכל והגבלות',v.food);
  add('אמצעי תחבורה מותרים',v.modes.join(', '));add('רישיון אופנוע',v.moto);add('ליווי מדריך או נהג',v.guide);add('כושר והליכה',v.fitness);
  add('עונה / חודש',v.season);add('תקציב',v.budget);add('זמן פנוי ביום',v.free);add('הערות',v.notes);
  return `אני מבקש ממך לתכנן טיול מפורט ולהחזיר אותו כקובץ שאפשר לייבא לאפליקציית יומן הטיולים שלי.
@@ -1895,7 +1915,7 @@ async function reorganizeTrip(opts={}){
  readInputs();
  const days=draftDays.filter(dayHasContent);const N=days.length;
  if(N<2)return fail('אין מספיק ימים לארגון מחדש');
- let min=Math.round(Number($('aiMin').value))||4,max=Math.round(Number($('aiMax').value))||6;if(min>max)[min,max]=[max,min];
+ let [min,max]=perDayRange();
  const fill=auto?false:$('aiReorgFill').checked;
  const flat=[];days.forEach((d,di)=>(d.places||[]).filter(pl=>!pl.accessStop).forEach(pl=>flat.push({pl,from:di+1}))); // תחנות מזח/רכבל נבנות מחדש אחרי הארגון
  if(flat.length<2)return fail('אין מספיק מקומות לארגון');
