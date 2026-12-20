@@ -1,6 +1,6 @@
-const CACHE_NAME = 'travel-pwa-v107';
+const CACHE_NAME = 'travel-pwa-v108';
 const APP_SHELL = [
- './','./index.html','./Currency-calculator.html','./manifest.json',
+ './','./index.html','./Currency-calculator.html','./manifest.json','./theme.js',
  './journal/','./journal/index.html','./journal/style.css','./journal/app.js',
  './icons/icon-180.png','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-512-maskable.png','./icons/favicon-32.png','./icons/favicon-16.png'
 ];
