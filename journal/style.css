@@ -333,3 +333,5 @@ input::placeholder,textarea::placeholder{color:#a3acb9;opacity:1}
 
 /* 11.57 */
 .ai-link{color:#1d5795;text-decoration:underline;overflow-wrap:anywhere;word-break:break-word;padding:2px 0;display:inline-block}
+
+textarea{resize:vertical;overflow-y:hidden}

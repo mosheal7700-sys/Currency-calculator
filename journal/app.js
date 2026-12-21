@@ -2369,6 +2369,13 @@ $('backupBtn').addEventListener('click',async()=>{
   toast(`הגיבוי נוצר: ${trips.length} טיולים, ${files} קבצים מצורפים`);
  }catch(err){console.error(err);toast('לא ניתן ליצור גיבוי')}
 });
+// שדות טקסט מתרחבים לפי התוכן (רק שדות גלויים; מוסתרים מחושבים כשנפתחים)
+function growTa(t){if(!t.offsetParent)return;t.style.height='auto';const h=t.scrollHeight+(t.offsetHeight-t.clientHeight);t.style.height=Math.min(h,Math.round(innerHeight*0.7))+'px';t.style.overflowY=h>innerHeight*0.7?'auto':'hidden'}
+let growQ=false;function growAll(){if(growQ)return;growQ=true;requestAnimationFrame(()=>{growQ=false;document.querySelectorAll('textarea').forEach(growTa)})}
+document.addEventListener('input',e=>{if(e.target.tagName==='TEXTAREA')growTa(e.target)});
+document.addEventListener('toggle',growAll,true);document.addEventListener('click',()=>setTimeout(growAll,0),true);
+new MutationObserver(growAll).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','open']});
+window.addEventListener('resize',growAll);growAll();
 render();handleShareHash();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('../service-worker.js').catch(()=>{});
 })();
