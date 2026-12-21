@@ -14,9 +14,15 @@
   document.querySelectorAll('[data-theme-toggle]').forEach(function(b){b.textContent=d?'☀️ מצב יום':'🌙 מצב לילה';b.setAttribute('aria-pressed',String(d))});
  }
  apply(saved()==='dark');
+ var FK='travelFontV1',FS=['100%','112.5%','125%'],FN=['רגיל','גדול','גדול מאוד'];
+ function fsaved(){try{var n=parseInt(localStorage.getItem(FK),10);return n>=0&&n<3?n:0}catch(e){return 0}}
+ function fapply(n){document.documentElement.style.fontSize=FS[n];document.querySelectorAll('[data-font-toggle]').forEach(function(b){b.textContent='🔠 גודל כתב: '+FN[n]})}
+ fapply(fsaved());
+ window.toggleFont=function(){var n=(fsaved()+1)%3;try{localStorage.setItem(FK,String(n))}catch(e){}fapply(n)};
  window.toggleTheme=function(){var d=!isDark();try{localStorage.setItem(KEY,d?'dark':'light')}catch(e){}apply(d)};
  document.addEventListener('DOMContentLoaded',function(){
-  apply(isDark());
+  apply(isDark());fapply(fsaved());
+  document.querySelectorAll('[data-font-toggle]').forEach(function(b){b.addEventListener('click',window.toggleFont)});
   document.querySelectorAll('[data-theme-toggle]').forEach(function(b){b.addEventListener('click',window.toggleTheme)});
  });
 })();
