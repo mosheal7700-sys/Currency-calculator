@@ -918,7 +918,7 @@ function buildTripHtml(t,href){
 *{box-sizing:border-box}
 body{font-family:Arial,system-ui,sans-serif;max-width:850px;margin:0 auto;padding:22px;background:#f2f5fa;color:#1d2939;line-height:1.65}
 header,.day{background:#fff;border:1px solid #dce5f0;border-radius:14px;padding:18px;margin:14px 0}
-h1,h2{color:#173b75}
+h1,h2{color:#173b75}.trip-notes{white-space:pre-line;line-height:1.7}
 h1{margin-top:0}
 .muted{color:#667085;font-size:.92em}
 .att{font-size:.92em;margin-top:4px}
@@ -1703,7 +1703,7 @@ ${L.join('\n')}
   "name":"שם הטיול בעברית",
   "start":"YYYY-MM-DD או ריק",
   "end":"YYYY-MM-DD או ריק",
-  "notes":"סיכום הבקשה, טיפים כלליים ורשימת נקודות הקושי העיקריות",
+  "notes":"סיפור הטיול: סקירה לקורא שעוד לא פתח אף יום. מחולק לפסקאות לפי נושא, בין פסקה לפסקה שורה ריקה, ולכל פסקה כותרת קצרה עם אימוג׳י בשורה משלה (למשל 🧭 סקירה, 🏨 לינה, 🚆 תחבורה, 🎟️ כרטיסים והזמנות, ❓ לא אומת). חובה פסקה בשם ⚠️ נקודות קושי ושימו לב לפי ימים, מיד אחרי הסקירה, עם שורה לכל יום שיש בו קושי (יום 2 (4.1): …): קושי גישה, יום עמוס או ארוך, סגירות, הזמנה מראש חובה, מידע שלא אומת. ימים בלי קושי לא נכללים. זה סיכום בלבד, והפירוט המלא נשאר בהערות המקומות וביום עצמו. בלי טבלאות ובלי Markdown",
   "brief":{העתק לכאן בדיוק, בלי שינוי, את אובייקט ה-JSON שבסעיף "טופס הבקשה" בסוף ההוראות},
   "days":[
    {
